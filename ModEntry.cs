@@ -71,7 +71,7 @@ public sealed class ModEntry : Mod
 
         this.pendingAutoQuickLoad = true;
         this.Monitor.Log(
-            $"Found live checkpoint marker. The mod will try to trigger QuickSave load on the next update tick. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
+            $"[MSC-LOAD-001] Found live checkpoint marker. Next tick will call QuickSave.TryLoad. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
             LogLevel.Info
         );
     }
@@ -106,7 +106,7 @@ public sealed class ModEntry : Mod
         if (quickSaveApi is null)
         {
             this.Monitor.Log(
-                $"Checkpoint canceled while waiting for QuickSave: the QuickSave API became unavailable. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                $"[MSC-QS-001] Checkpoint canceled while waiting for QuickSave. The QuickSave API is missing. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
                 LogLevel.Error
             );
             this.notifier.Warn("error.quicksave-missing");
@@ -119,9 +119,9 @@ public sealed class ModEntry : Mod
         if (!quickSaveApi.IsSaving && elapsed > ModConstants.QuickSaveFailureGracePeriod)
         {
             this.Monitor.Log(
-                $"QuickSave stopped reporting 'IsSaving' before this mod received SavedEvent. " +
+                $"[MSC-QS-002] QuickSave stopped before the SavedEvent reached MultiSaveCheckpoint. " +
                 $"ElapsedMs={(int)elapsed.TotalMilliseconds}, GraceMs={(int)ModConstants.QuickSaveFailureGracePeriod.TotalMilliseconds}, SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. " +
-                "This usually means QuickSave aborted, another mod interrupted the save, or the event never fired.",
+                "Common causes: QuickSave aborted, another mod interrupted saving, or the event never fired.",
                 LogLevel.Warn
             );
             this.notifier.Warn("error.quicksave-failed");
@@ -132,9 +132,9 @@ public sealed class ModEntry : Mod
         if (elapsed > ModConstants.QuickSaveFailureTimeout)
         {
             this.Monitor.Log(
-                $"QuickSave timed out while creating a checkpoint. " +
+                $"[MSC-QS-003] QuickSave timeout. " +
                 $"ElapsedMs={(int)elapsed.TotalMilliseconds}, TimeoutMs={(int)ModConstants.QuickSaveFailureTimeout.TotalMilliseconds}, SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. " +
-                "QuickSave started, but this mod never saw the completion event.",
+                "QuickSave started, but this mod never received SavedEvent.",
                 LogLevel.Warn
             );
             this.notifier.Warn("error.quicksave-failed");
@@ -156,7 +156,7 @@ public sealed class ModEntry : Mod
 
         if (!Context.IsMainPlayer)
         {
-            this.Monitor.Log("Checkpoint start blocked: only the host/main player can create a live checkpoint in multiplayer.", LogLevel.Warn);
+            this.Monitor.Log("[MSC-PRE-001] Checkpoint start blocked. In multiplayer, only the host/main player can create a live checkpoint.", LogLevel.Warn);
             this.notifier.Warn("error.host-only");
             return;
         }
@@ -176,7 +176,7 @@ public sealed class ModEntry : Mod
         catch (Exception ex)
         {
             this.Monitor.Log(
-                $"Failed to call QuickSave.TrySave(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
+                $"[MSC-QS-004] QuickSave.TrySave threw an exception(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
                 LogLevel.Error
             );
             this.notifier.Warn("error.quicksave-blocked");
@@ -187,8 +187,8 @@ public sealed class ModEntry : Mod
         if (!started)
         {
             this.Monitor.Log(
-                $"QuickSave.TrySave returned false. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. " +
-                "QuickSave refused to start, usually because saving is blocked by the current game state.",
+                $"[MSC-QS-005] QuickSave.TrySave returned false. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. " +
+                "QuickSave refused to start. Common causes: menu open, cutscene or festival, sleeping, saving blocked by the current state, or another mod denied the save.",
                 LogLevel.Warn
             );
             this.notifier.Warn("error.quicksave-blocked");
@@ -200,7 +200,7 @@ public sealed class ModEntry : Mod
         this.quickSaveStartedUtc = DateTime.UtcNow;
         this.notifier.Show("message.saving");
         this.Monitor.Log(
-            $"Checkpoint started. Waiting for QuickSave SavedEvent. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
+            $"[MSC-QS-006] Checkpoint started. Waiting for QuickSave SavedEvent. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
             LogLevel.Info
         );
     }
@@ -215,13 +215,13 @@ public sealed class ModEntry : Mod
         try
         {
             this.Monitor.Log(
-                "QuickSave finished. Syncing QuickSave files into the vanilla save slot before creating the Multi Save backup.",
+                "[MSC-SYNC-001] QuickSave finished. Syncing QuickSave files into the vanilla save slot, then calling Multi Save backup.",
                 LogLevel.Info
             );
 
             if (!this.checkpointStorage.TrySyncQuickSaveIntoVanillaSlot(out string syncError))
             {
-                this.Monitor.Log($"Checkpoint sync failed: {syncError}", LogLevel.Error);
+                this.Monitor.Log($"[MSC-SYNC-002] Checkpoint sync failed. {syncError}", LogLevel.Error);
                 this.notifier.Warn("error.quicksave-sync-failed");
                 return;
             }
@@ -238,7 +238,7 @@ public sealed class ModEntry : Mod
         {
             Exception root = ex.InnerException ?? ex;
             this.Monitor.Log(
-                $"Multi Save backup threw an exception after QuickSave sync. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. RootException: {root}",
+                $"[MSC-MS-001] Multi Save backup threw after QuickSave sync. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. RootException: {root}",
                 LogLevel.Error
             );
             this.notifier.Warn("error.multisave-backup");
@@ -246,7 +246,7 @@ public sealed class ModEntry : Mod
         catch (Exception ex)
         {
             this.Monitor.Log(
-                $"Checkpoint bridge failed after QuickSave sync. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
+                $"[MSC-MS-002] Checkpoint bridge failed after QuickSave sync. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
                 LogLevel.Error
             );
             this.notifier.Warn("error.multisave-backup");
@@ -265,7 +265,7 @@ public sealed class ModEntry : Mod
         this.autoQuickLoadInProgress = false;
         this.pendingAutoQuickLoad = false;
         this.notifier.Show("message.live-loaded");
-        this.Monitor.Log("QuickSave finished loading the live checkpoint.", LogLevel.Info);
+        this.Monitor.Log("[MSC-LOAD-002] QuickSave finished loading the live checkpoint.", LogLevel.Info);
     }
 
     private void TryStartAutoQuickLoad()
@@ -280,7 +280,7 @@ public sealed class ModEntry : Mod
         {
             this.pendingAutoQuickLoad = false;
             this.Monitor.Log(
-                $"Auto-load canceled: QuickSave API is unavailable. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                $"[MSC-LOAD-003] Auto-load canceled. QuickSave API is missing. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
                 LogLevel.Error
             );
             this.notifier.Warn("error.quicksave-missing");
@@ -301,7 +301,7 @@ public sealed class ModEntry : Mod
             {
                 this.checkpointStorage.MarkLiveCheckpointConsumed(false);
                 this.Monitor.Log(
-                    $"QuickSave.TryLoad returned false while starting live checkpoint restore. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
+                    $"[MSC-LOAD-004] QuickSave.TryLoad returned false while starting live checkpoint restore. QuickSave refused to load the temporary checkpoint. SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'.",
                     LogLevel.Warn
                 );
                 this.notifier.Warn("error.live-load-blocked");
@@ -310,14 +310,14 @@ public sealed class ModEntry : Mod
 
             this.autoQuickLoadInProgress = true;
             this.notifier.Show("message.live-loading");
-            this.Monitor.Log("Triggered QuickSave load from the live checkpoint marker to restore position and time.", LogLevel.Info);
+            this.Monitor.Log("[MSC-LOAD-005] Triggered QuickSave load from the live checkpoint marker to restore position and time.", LogLevel.Info);
         }
         catch (Exception ex)
         {
             this.autoQuickLoadInProgress = false;
             this.checkpointStorage.MarkLiveCheckpointConsumed(false);
             this.Monitor.Log(
-                $"Failed to call QuickSave.TryLoad(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
+                $"[MSC-LOAD-006] QuickSave.TryLoad threw an exception(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.checkpointStorage.GetCurrentSaveFolderName()}'. Exception: {ex}",
                 LogLevel.Error
             );
             this.notifier.Warn("error.live-load-blocked");
@@ -328,7 +328,7 @@ public sealed class ModEntry : Mod
     {
         if (this.state != CheckpointWorkflowState.Idle)
         {
-            this.Monitor.Log($"Checkpoint start blocked: state is '{this.state}', expected '{CheckpointWorkflowState.Idle}'.", LogLevel.Warn);
+            this.Monitor.Log($"[MSC-PRE-002] Checkpoint start blocked. Current state is '{this.state}', expected '{CheckpointWorkflowState.Idle}'.", LogLevel.Warn);
             this.notifier.Warn("error.already-running");
             return false;
         }
@@ -336,7 +336,7 @@ public sealed class ModEntry : Mod
         if (this.integrations.QuickSaveApi is null)
         {
             this.Monitor.Log(
-                $"Checkpoint start blocked: QuickSave API not found. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                $"[MSC-PRE-003] Checkpoint start blocked. QuickSave API not found. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
                 LogLevel.Error
             );
             this.notifier.Warn("error.quicksave-missing");
@@ -346,7 +346,7 @@ public sealed class ModEntry : Mod
         if (this.integrations.MultiSaveBackupMethod is null)
         {
             this.Monitor.Log(
-                $"Checkpoint start blocked: could not resolve Multi Save backup hook. Expected type '{ModConstants.MultiSaveTypeName}' and private static method 'SaveBackup'. LoadedModPresent={this.integrations.IsMultiSaveLoaded()}.",
+                $"[MSC-PRE-004] Checkpoint start blocked. Multi Save backup hook could not be resolved. Expected type '{ModConstants.MultiSaveTypeName}' and private static method 'SaveBackup'. LoadedModPresent={this.integrations.IsMultiSaveLoaded()}.",
                 LogLevel.Error
             );
             this.notifier.Warn("error.multisave-hook-missing");
@@ -356,7 +356,7 @@ public sealed class ModEntry : Mod
         if (this.integrations.QuickSaveApi.IsSaving || this.integrations.QuickSaveApi.IsLoading)
         {
             this.Monitor.Log(
-                $"Checkpoint start blocked: QuickSave is busy. IsSaving={this.integrations.QuickSaveApi.IsSaving}, IsLoading={this.integrations.QuickSaveApi.IsLoading}.",
+                $"[MSC-PRE-005] Checkpoint start blocked. QuickSave is busy. IsSaving={this.integrations.QuickSaveApi.IsSaving}, IsLoading={this.integrations.QuickSaveApi.IsLoading}.",
                 LogLevel.Warn
             );
             this.notifier.Warn("error.quicksave-busy");
@@ -371,12 +371,12 @@ public sealed class ModEntry : Mod
         MethodInfo? backupMethod = this.integrations.MultiSaveBackupMethod;
         if (backupMethod is null)
         {
-            this.Monitor.Log("Multi Save backup failed: backup hook was null when invocation was attempted.", LogLevel.Error);
+            this.Monitor.Log("[MSC-MS-003] Multi Save backup failed. Backup hook was null at invocation time.", LogLevel.Error);
             return false;
         }
 
         this.Monitor.Log(
-            $"Invoking Multi Save backup hook: DeclaringType='{backupMethod.DeclaringType?.FullName}', Method='{backupMethod.Name}'.",
+            $"[MSC-MS-004] Invoking Multi Save backup hook. DeclaringType='{backupMethod.DeclaringType?.FullName}', Method='{backupMethod.Name}'.",
             LogLevel.Trace
         );
 
@@ -395,13 +395,13 @@ public sealed class ModEntry : Mod
 
     private void LogStartupDetails()
     {
-        this.Monitor.Log($"{this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
-        this.Monitor.Log($"GMCM detected: {this.integrations.IsGmcmLoaded()}", LogLevel.Trace);
-        this.Monitor.Log($"QuickSave detected: {this.integrations.IsQuickSaveLoaded()} (mod id: {ModConstants.QuickSaveUniqueId})", LogLevel.Trace);
-        this.Monitor.Log($"Multi Save - Continued detected: {this.integrations.IsMultiSaveLoaded()} (mod id: {ModConstants.MultiSaveUniqueId})", LogLevel.Trace);
-        this.Monitor.Log($"Multi Save backup hook resolved: {this.integrations.MultiSaveBackupMethod is not null}", LogLevel.Trace);
-        this.Monitor.Log($"Current save folder: '{this.checkpointStorage.GetCurrentSaveFolderName()}'", LogLevel.Trace);
-        this.Monitor.Log($"Live checkpoint marker present: {this.checkpointStorage.HasLiveCheckpointMarker()}", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-001] {this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
+        this.Monitor.Log($"[MSC-INIT-002] GMCM detected: {this.integrations.IsGmcmLoaded()}", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-003] QuickSave detected: {this.integrations.IsQuickSaveLoaded()} (mod id: {ModConstants.QuickSaveUniqueId})", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-004] Multi Save - Continued detected: {this.integrations.IsMultiSaveLoaded()} (mod id: {ModConstants.MultiSaveUniqueId})", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-005] Multi Save backup hook resolved: {this.integrations.MultiSaveBackupMethod is not null}", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-006] Current save folder: '{this.checkpointStorage.GetCurrentSaveFolderName()}'", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-007] Live checkpoint marker present: {this.checkpointStorage.HasLiveCheckpointMarker()}", LogLevel.Trace);
     }
 
     private string Translate(string key)
