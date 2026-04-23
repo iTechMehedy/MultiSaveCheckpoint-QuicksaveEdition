@@ -1,8 +1,8 @@
 {
-  "Name": "MultiSave Checkpoint",
+  "Name": "Checkpoint Bridge for QuickSave and MultiSave",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Create a daytime checkpoint save, then ask Multi Save - Continued to create a backup save point.",
+  "Description": "Press F6 to trigger a QuickSave-compatible save, then automatically create a Multi Save - Continued checkpoint backup.",
   "UniqueID": "NoobSama101.MultiSaveCheckpoint",
   "EntryDll": "MultiSaveCheckpoint.dll",
   "MinimumApiVersion": "4.5.0",
@@ -16,11 +16,12 @@
       "MinimumVersion": "1.0.5"
     },
     {
-      "UniqueID": "spacechase0.GenericModConfigMenu",
-      "IsRequired": false
+      "UniqueID": "DLX.QuickSave",
+      "IsRequired": true,
+      "MinimumVersion": "1.4.0"
     },
     {
-      "UniqueID": "DLX.QuickSave",
+      "UniqueID": "spacechase0.GenericModConfigMenu",
       "IsRequired": false
     }
   ]
