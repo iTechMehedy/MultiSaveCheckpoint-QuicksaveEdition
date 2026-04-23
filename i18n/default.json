@@ -9,7 +9,7 @@
   "message.created": "Live checkpoint backup created.",
   "message.live-loading": "Loading live checkpoint...",
   "message.live-loaded": "Live checkpoint restored.",
-  "message.stripped-locations": "Temporarily stripped a known QuickSave-incompatible Deep Woods location before saving.",
+  "message.stripped-locations": "Temporarily stripped known QuickSave-incompatible locations before saving.",
   "error.host-only": "Only the host can create a live checkpoint.",
   "error.already-running": "A live checkpoint is already running.",
   "error.quicksave-missing": "QuickSave is required for this mod.",
