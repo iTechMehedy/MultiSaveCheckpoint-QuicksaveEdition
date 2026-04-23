@@ -2,7 +2,7 @@
   "Name": "Checkpoint Bridge for QuickSave and MultiSave",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Press F6 to trigger a QuickSave-compatible save, then automatically create a Multi Save - Continued checkpoint backup.",
+  "Description": "Press F6 to trigger a QuickSave-compatible live checkpoint save, then automatically create a Multi Save - Continued checkpoint backup.",
   "UniqueID": "NoobSama101.MultiSaveCheckpoint",
   "EntryDll": "MultiSaveCheckpoint.dll",
   "MinimumApiVersion": "4.5.0",
@@ -17,8 +17,7 @@
     },
     {
       "UniqueID": "DLX.QuickSave",
-      "IsRequired": true,
-      "MinimumVersion": "1.4.0"
+      "IsRequired": true
     },
     {
       "UniqueID": "spacechase0.GenericModConfigMenu",

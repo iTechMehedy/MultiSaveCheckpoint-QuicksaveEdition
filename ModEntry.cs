@@ -1,5 +1,5 @@
 using System;
-using System.Xml.Linq;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -17,12 +17,13 @@ public sealed class ModEntry : Mod
     private const string GmcmUniqueId = "spacechase0.GenericModConfigMenu";
 
     private static readonly TimeSpan ButtonCooldown = TimeSpan.FromSeconds(0.75);
+    private static readonly TimeSpan QuickSaveFailureTimeout = TimeSpan.FromSeconds(12);
+
     private const string QuickSaveFileName = "Quicksave";
     private const string QuickSaveInfoFileName = "Quicksave_SaveGameInfo";
     private const string VanillaSaveInfoFileName = "SaveGameInfo";
-    private const string LoadStyleLive = "LiveCheckpoint";
-    private const string LoadStyleMorning = "MorningCheckpoint";
     private const string LiveCheckpointMarkerFileName = "CheckpointBridge_Live.marker";
+    private const string DeepWoodsMaxHouseTypeName = "DeepWoodsMod.DeepWoodsMaxHouse";
 
     private enum SaveState
     {
@@ -31,14 +32,30 @@ public sealed class ModEntry : Mod
         CreatingMultiSaveBackup
     }
 
+    private sealed class RemovedLocationEntry
+    {
+        public GameLocation Location { get; }
+        public int Index { get; }
+
+        public RemovedLocationEntry(GameLocation location, int index)
+        {
+            this.Location = location;
+            this.Index = index;
+        }
+    }
+
     private ModConfig config = null!;
     private IQuickSaveApi? quickSaveApi;
     private MethodInfo? multiSaveBackupMethod;
     private SaveState state = SaveState.Idle;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
+    private DateTime quickSaveStartedUtc = DateTime.MinValue;
+
     private bool pendingAutoQuickLoad;
     private bool autoQuickLoadInProgress;
     private bool liveMarkerConsumedThisSession;
+
+    private readonly List<RemovedLocationEntry> strippedLocations = new();
 
     public override void Entry(IModHelper helper)
     {
@@ -62,15 +79,14 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
     {
         this.ResolveIntegrations();
-        this.ResetState();
+        this.ResetTransientState();
 
-        if (this.GetNormalizedLoadStyle() == LoadStyleLive && this.HasLiveCheckpointMarker() && !this.liveMarkerConsumedThisSession)
+        if (this.state == SaveState.Idle && this.HasLiveCheckpointMarker() && !this.liveMarkerConsumedThisSession)
         {
             this.pendingAutoQuickLoad = true;
             this.Monitor.Log("Detected live checkpoint marker in the save folder. Will trigger QuickSave load on the next update tick.", LogLevel.Info);
         }
     }
-
 
     private void OnSaved(object? sender, SavedEventArgs e)
     {
@@ -81,11 +97,48 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
+    {
+        this.liveMarkerConsumedThisSession = false;
+        this.ResetTransientState();
+    }
+
     private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
     {
-        if (!this.pendingAutoQuickLoad)
+        if (this.pendingAutoQuickLoad)
+        {
+            this.TryStartAutoQuickLoad();
+            return;
+        }
+
+        if (this.state != SaveState.WaitingForQuickSave)
             return;
 
+        if (this.quickSaveApi is null)
+        {
+            this.WarnPlayer("error.quicksave-missing");
+            this.ResetTransientState();
+            return;
+        }
+
+        if (!this.quickSaveApi.IsSaving && DateTime.UtcNow - this.quickSaveStartedUtc > TimeSpan.FromSeconds(1.0))
+        {
+            this.Monitor.Log("QuickSave stopped saving before the bridge received a SavedEvent. Restoring stripped locations and resetting state.", LogLevel.Warn);
+            this.WarnPlayer("error.quicksave-failed");
+            this.ResetTransientState();
+            return;
+        }
+
+        if (DateTime.UtcNow - this.quickSaveStartedUtc > QuickSaveFailureTimeout)
+        {
+            this.Monitor.Log("QuickSave did not finish within the timeout window. Restoring stripped locations and resetting state.", LogLevel.Warn);
+            this.WarnPlayer("error.quicksave-failed");
+            this.ResetTransientState();
+        }
+    }
+
+    private void TryStartAutoQuickLoad()
+    {
         if (!Context.IsWorldReady)
             return;
 
@@ -122,15 +175,10 @@ public sealed class ModEntry : Mod
         catch (Exception ex)
         {
             this.autoQuickLoadInProgress = false;
+            this.liveMarkerConsumedThisSession = false;
             this.Monitor.Log($"Failed to trigger QuickSave live checkpoint load: {ex}", LogLevel.Error);
             this.WarnPlayer("error.live-load-blocked");
         }
-    }
-
-    private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
-    {
-        this.liveMarkerConsumedThisSession = false;
-        this.ResetState();
     }
 
     private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
@@ -177,6 +225,8 @@ public sealed class ModEntry : Mod
             return;
         }
 
+        this.StripKnownQuickSaveIncompatibleLocations();
+
         bool started;
         try
         {
@@ -186,16 +236,19 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log($"Failed to trigger QuickSave API: {ex}", LogLevel.Error);
             this.WarnPlayer("error.quicksave-blocked");
+            this.ResetTransientState();
             return;
         }
 
         if (!started)
         {
             this.WarnPlayer("error.quicksave-blocked");
+            this.ResetTransientState();
             return;
         }
 
         this.state = SaveState.WaitingForQuickSave;
+        this.quickSaveStartedUtc = DateTime.UtcNow;
         this.ShowPlayer("message.saving");
         this.Monitor.Log("Triggered QuickSave API for checkpoint bridge save.", LogLevel.Info);
     }
@@ -238,7 +291,7 @@ public sealed class ModEntry : Mod
         }
         finally
         {
-            this.ResetState();
+            this.ResetTransientState();
         }
     }
 
@@ -290,128 +343,47 @@ public sealed class ModEntry : Mod
         this.multiSaveBackupMethod = multiSaveType?.GetMethod("SaveBackup", BindingFlags.NonPublic | BindingFlags.Static);
     }
 
-
-
-    private string GetNormalizedLoadStyle()
+    private void StripKnownQuickSaveIncompatibleLocations()
     {
-        string value = this.config.LoadStyle?.Trim() ?? string.Empty;
+        this.RestoreStrippedLocations();
 
-        if (value.Equals(LoadStyleMorning, StringComparison.OrdinalIgnoreCase))
-            return LoadStyleMorning;
-
-        if (value.Equals(LoadStyleLive, StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value))
-            return LoadStyleLive;
-
-        return string.Empty;
-    }
-
-    private bool ApplyLoadStyleToVanillaSlot(string vanillaDataPath, string vanillaInfoPath)
-    {
-        string loadStyle = this.GetNormalizedLoadStyle();
-        if (loadStyle == LoadStyleLive)
-            return true;
-
-        if (loadStyle != LoadStyleMorning)
+        for (int i = Game1.locations.Count - 1; i >= 0; i--)
         {
-            this.Monitor.Log($"Invalid LoadStyle config value '{this.config.LoadStyle}'. Expected '{LoadStyleLive}' or '{LoadStyleMorning}'.", LogLevel.Error);
-            this.WarnPlayer("error.invalid-load-style");
-            return false;
+            GameLocation location = Game1.locations[i];
+            string? fullName = location.GetType().FullName;
+
+            if (!string.Equals(fullName, DeepWoodsMaxHouseTypeName, StringComparison.Ordinal))
+                continue;
+
+            this.strippedLocations.Add(new RemovedLocationEntry(location, i));
+            Game1.locations.RemoveAt(i);
         }
 
-        try
+        if (this.strippedLocations.Count > 0)
         {
-            XDocument doc = XDocument.Load(vanillaDataPath);
-            XElement? root = doc.Root;
-            if (root is null)
-                throw new InvalidOperationException("Save XML root was missing.");
-
-            XElement? player = root.Element("player");
-            if (player is null)
-                throw new InvalidOperationException("Save XML player node was missing.");
-
-            string bedX = this.GetVectorElementValueOrDefault(player, "mostRecentBed", "X", "0");
-            string bedY = this.GetVectorElementValueOrDefault(player, "mostRecentBed", "Y", "0");
-            string bedLocation = this.GetElementValueOrDefault(player, "mostRecentBedLocation", "FarmHouse");
-
-            this.SetOrCreateElementValue(root, "timeOfDay", "600");
-            this.SetOrCreateElementValue(root, "newDay", "true");
-            this.SetOrCreateElementValue(root, "dayTimeMoneyBox", "true");
-
-            this.SetOrCreateElementValue(player, "faceDirection", "2");
-            this.SetOrCreateElementValue(player, "FacingDirection", "2");
-            this.SetOrCreateElementValue(player, "currentLocation", bedLocation);
-            this.SetOrCreateElementValue(player, "currentLocationName", bedLocation);
-            this.SetOrCreateElementValue(player, "lastSleepLocation", bedLocation);
-            this.SetVector2ElementValue(player, "Position", bedX, bedY);
-            this.SetVector2ElementValue(player, "position", bedX, bedY);
-            this.SetVector2ElementValue(player, "mostRecentBed", bedX, bedY);
-
-            doc.Save(vanillaDataPath);
-
             this.Monitor.Log(
-                $"Applied MorningCheckpoint load style to the synced vanilla save slot using bed position X={bedX}, Y={bedY}, Location='{bedLocation}'.",
-                LogLevel.Info
+                $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {DeepWoodsMaxHouseTypeName}",
+                LogLevel.Warn
             );
-            this.ShowPlayer("message.morning-style-applied");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            this.Monitor.Log($"Failed to apply MorningCheckpoint load style: {ex}", LogLevel.Error);
-            return false;
+
+            this.ShowPlayer("message.stripped-locations");
         }
     }
 
-    private void SetOrCreateElementValue(XElement parent, string name, string value)
+    private void RestoreStrippedLocations()
     {
-        XElement? child = parent.Element(name);
-        if (child is null)
+        if (this.strippedLocations.Count == 0)
+            return;
+
+        foreach (RemovedLocationEntry entry in this.strippedLocations.OrderBy(entry => entry.Index))
         {
-            child = new XElement(name);
-            parent.Add(child);
+            int index = Math.Min(entry.Index, Game1.locations.Count);
+            if (!Game1.locations.Contains(entry.Location))
+                Game1.locations.Insert(index, entry.Location);
         }
 
-        child.Value = value;
+        this.strippedLocations.Clear();
     }
-
-    private void SetVector2ElementValue(XElement parent, string name, string x, string y)
-    {
-        XElement? child = parent.Element(name);
-        if (child is null)
-        {
-            child = new XElement(name);
-            parent.Add(child);
-        }
-
-        XElement? xNode = child.Element("X");
-        if (xNode is null)
-        {
-            xNode = new XElement("X");
-            child.Add(xNode);
-        }
-
-        XElement? yNode = child.Element("Y");
-        if (yNode is null)
-        {
-            yNode = new XElement("Y");
-            child.Add(yNode);
-        }
-
-        xNode.Value = x;
-        yNode.Value = y;
-    }
-
-    private string GetElementValueOrDefault(XElement parent, string name, string fallback)
-    {
-        return parent.Element(name)?.Value ?? fallback;
-    }
-
-    private string GetVectorElementValueOrDefault(XElement parent, string nodeName, string axisName, string fallback)
-    {
-        return parent.Element(nodeName)?.Element(axisName)?.Value ?? fallback;
-    }
-
-
 
     private string GetCurrentSaveFolderName()
     {
@@ -438,7 +410,8 @@ public sealed class ModEntry : Mod
         string markerPath = this.GetLiveCheckpointMarkerPath();
         Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
         File.WriteAllText(markerPath, "LiveCheckpoint");
-        this.Monitor.Log($"Wrote live checkpoint marker to '{markerPath}'.", LogLevel.Trace);
+        this.liveMarkerConsumedThisSession = true;
+        this.Monitor.Log($"Wrote live checkpoint marker to '{markerPath}' and marked it consumed for the current session.", LogLevel.Trace);
     }
 
     private void TryDeleteLiveCheckpointMarker(string reason)
@@ -482,17 +455,11 @@ public sealed class ModEntry : Mod
         File.Copy(quickSaveDataPath, vanillaDataPath, overwrite: true);
         File.Copy(quickSaveInfoPath, vanillaInfoPath, overwrite: true);
 
-        if (!this.ApplyLoadStyleToVanillaSlot(vanillaDataPath, vanillaInfoPath))
-            return false;
-
-        if (this.GetNormalizedLoadStyle() == LoadStyleLive)
-            this.WriteLiveCheckpointMarker();
-        else
-            this.TryDeleteLiveCheckpointMarker("MorningCheckpoint style was selected");
+        this.WriteLiveCheckpointMarker();
 
         this.Monitor.Log(
             $"Synced QuickSave files into the vanilla save slot before creating Multi Save backup. " +
-            $"VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}', LoadStyle='{this.GetNormalizedLoadStyle()}'.",
+            $"VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}'.",
             LogLevel.Trace
         );
 
@@ -538,19 +505,6 @@ public sealed class ModEntry : Mod
             tooltip: () => this.T("gmcm.option.save-key.tooltip")
         );
 
-
-        gmcm.AddTextOption(
-            this.ModManifest,
-            getValue: () => this.GetNormalizedLoadStyle() == string.Empty ? LoadStyleLive : this.GetNormalizedLoadStyle(),
-            setValue: value => this.config.LoadStyle = value,
-            name: () => this.T("gmcm.option.load-style.name"),
-            tooltip: () => this.T("gmcm.option.load-style.tooltip"),
-            allowedValues: new[] { LoadStyleLive, LoadStyleMorning },
-            formatAllowedValue: value => value == LoadStyleMorning
-                ? this.T("gmcm.option.load-style.morning")
-                : this.T("gmcm.option.load-style.live")
-        );
-
         gmcm.AddBoolOption(
             this.ModManifest,
             getValue: () => this.config.ShowHudMessages,
@@ -571,15 +525,16 @@ public sealed class ModEntry : Mod
         this.Monitor.Log($"QuickSave detected: {quickSaveLoaded}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save - Continued detected: {multiSaveLoaded}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save backup hook resolved: {this.multiSaveBackupMethod is not null}", LogLevel.Trace);
-        this.Monitor.Log($"LoadStyle: {this.GetNormalizedLoadStyle()}", LogLevel.Trace);
         this.Monitor.Log($"Live checkpoint marker present: {this.HasLiveCheckpointMarker()}", LogLevel.Trace);
     }
 
-    private void ResetState()
+    private void ResetTransientState()
     {
         this.state = SaveState.Idle;
+        this.quickSaveStartedUtc = DateTime.MinValue;
         this.pendingAutoQuickLoad = false;
         this.autoQuickLoadInProgress = false;
+        this.RestoreStrippedLocations();
     }
 
     private string T(string key)
