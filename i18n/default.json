@@ -1,6 +1,6 @@
 {
   "gmcm.section-title": "Checkpoint bridge",
-  "gmcm.paragraph": "Press F6 to trigger a QuickSave-compatible save, then automatically create a Multi Save - Continued checkpoint backup. This mod is a focused bridge between QuickSave and Multi Save - Continued.",
+  "gmcm.paragraph": "Press F6 to trigger a QuickSave-compatible save, then automatically create a Multi Save - Continued checkpoint backup. LiveCheckpoint now auto-triggers QuickSave loading from a restored checkpoint so exact position and time can resume.",
   "gmcm.option.save-key.name": "Checkpoint bridge key",
   "gmcm.option.save-key.tooltip": "Press this key in-game to run QuickSave, then immediately create a Multi Save checkpoint backup.",
   "gmcm.option.show-hud.name": "Show HUD messages",
@@ -14,5 +14,14 @@
   "error.quicksave-blocked": "QuickSave blocked the checkpoint bridge save due to current game state.",
   "error.multisave-hook-missing": "Multi Save - Continued backup hook was not found.",
   "error.multisave-backup": "QuickSave worked, but the Multi Save checkpoint backup failed.",
-  "error.quicksave-sync-failed": "QuickSave worked, but syncing it into the main save slot failed."
+  "error.quicksave-sync-failed": "QuickSave worked, but syncing it into the main save slot failed.",
+  "gmcm.option.load-style.name": "Load style",
+  "gmcm.option.load-style.tooltip": "Choose how the checkpoint should behave when loaded. LiveCheckpoint keeps a marker in the save folder and auto-triggers QuickSave loading after a checkpoint is restored, which preserves exact saved position and time. MorningCheckpoint rewrites the save to load from bed at 6:00 AM while keeping your saved progress.",
+  "gmcm.option.load-style.live": "Live checkpoint",
+  "gmcm.option.load-style.morning": "Morning checkpoint",
+  "error.invalid-load-style": "Invalid LoadStyle config value. Use LiveCheckpoint or MorningCheckpoint.",
+  "message.morning-style-applied": "Morning checkpoint style applied before backup.",
+  "message.live-loading": "Loading live checkpoint...",
+  "message.live-loaded": "Live checkpoint restored.",
+  "error.live-load-blocked": "QuickSave blocked the live checkpoint load."
 }
