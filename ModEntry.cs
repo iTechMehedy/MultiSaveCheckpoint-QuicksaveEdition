@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
@@ -18,18 +20,13 @@ public sealed class ModEntry : Mod
     private static readonly TimeSpan ButtonCooldown = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(20);
     private const int SaveFailureGraceTicks = 5;
+    private const int GraphScanMaxDepth = 10;
 
-    // Known incompatible mods which always break checkpoint saving.
-    // Emergency Mode does NOT override these, because the bad state isn't something this mod can safely strip.
-    private static readonly HashSet<string> KnownIncompatibleModNames = new(StringComparer.OrdinalIgnoreCase)
+    // Runtime types which are known to break mid-day save serialization, but can be stripped in Emergency Mode.
+    private static readonly HashSet<string> KnownEmergencyStrippableTypeNames = new(StringComparer.Ordinal)
     {
-        "Unlockable Bundles"
-    };
-
-    // Known incompatible runtime types which can be temporarily stripped in Emergency Mode.
-    private static readonly HashSet<string> KnownIncompatibleRuntimeTypeNames = new(StringComparer.Ordinal)
-    {
-        "FarmTypeManager.Monsters.MummyFTM"
+        "FarmTypeManager.Monsters.MummyFTM",
+        "Unlockable_Bundles.Lib.ShopObject"
     };
 
     private enum SaveState
@@ -40,15 +37,34 @@ public sealed class ModEntry : Mod
         CreatingMultiSaveBackup
     }
 
-    private sealed class StrippedCharacterEntry
+    private sealed class StripOperation
     {
-        public GameLocation Location { get; }
-        public NPC Character { get; }
+        public string TypeName { get; }
+        public string Path { get; }
+        public Action Apply { get; }
+        public Action Restore { get; }
 
-        public StrippedCharacterEntry(GameLocation location, NPC character)
+        public StripOperation(string typeName, string path, Action apply, Action restore)
         {
-            this.Location = location;
-            this.Character = character;
+            this.TypeName = typeName;
+            this.Path = path;
+            this.Apply = apply;
+            this.Restore = restore;
+        }
+    }
+
+    private sealed class ReferenceEqualityComparer : IEqualityComparer<object>
+    {
+        public static readonly ReferenceEqualityComparer Instance = new();
+
+        public new bool Equals(object? x, object? y)
+        {
+            return ReferenceEquals(x, y);
+        }
+
+        public int GetHashCode(object obj)
+        {
+            return RuntimeHelpers.GetHashCode(obj);
         }
     }
 
@@ -59,7 +75,7 @@ public sealed class ModEntry : Mod
     private DateTime stateChangedUtc = DateTime.MinValue;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
     private int saveMenuClosedTicks = 0;
-    private readonly List<StrippedCharacterEntry> strippedCharacters = new();
+    private readonly List<StripOperation> activeStripOperations = new();
 
     public override void Entry(IModHelper helper)
     {
@@ -183,29 +199,17 @@ public sealed class ModEntry : Mod
             return;
         }
 
-        string? incompatibleModName = this.GetKnownIncompatibleLoadedModName();
-        if (incompatibleModName is not null)
+        List<StripOperation> stripOperations = this.DiscoverStripOperations();
+        if (stripOperations.Count > 0 && !this.config.EnableEmergencyMode)
         {
-            this.Monitor.Log(
-                $"Checkpoint saving was blocked because the loaded mod '{incompatibleModName}' is known to break mid-day save serialization.",
-                LogLevel.Warn
-            );
-
-            this.WarnPlayer("error.known-incompatible-mod");
-            return;
-        }
-
-        List<StrippedCharacterEntry> incompatibleRuntimeEntries = this.GetKnownIncompatibleRuntimeEntries();
-        if (incompatibleRuntimeEntries.Count > 0 && !this.config.EnableEmergencyMode)
-        {
-            string joinedTypes = string.Join(", ", incompatibleRuntimeEntries
-                .Select(entry => entry.Character.GetType().FullName)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct());
+            string joinedTypes = string.Join(", ", stripOperations
+                .Select(operation => operation.TypeName)
+                .Distinct()
+                .OrderBy(name => name));
 
             this.Monitor.Log(
-                $"Checkpoint saving was blocked because the current world contains known incompatible runtime objects: {joinedTypes}. " +
-                "Enable Emergency Mode to strip these objects before saving.",
+                $"Checkpoint saving was blocked because the current save graph contains known incompatible runtime objects: {joinedTypes}. " +
+                "Enable Emergency Mode to try a best-effort checkpoint.",
                 LogLevel.Warn
             );
 
@@ -213,10 +217,8 @@ public sealed class ModEntry : Mod
             return;
         }
 
-        if (incompatibleRuntimeEntries.Count > 0 && this.config.EnableEmergencyMode)
-        {
-            this.StripRuntimeEntries(incompatibleRuntimeEntries);
-        }
+        if (stripOperations.Count > 0 && this.config.EnableEmergencyMode)
+            this.ApplyStripOperations(stripOperations);
 
         this.ResolveHooks();
 
@@ -224,7 +226,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Could not find StardewValley.Menus.SaveGameMenu. The game may have changed its save UI internals.", LogLevel.Error);
             this.WarnPlayer("error.save-menu-not-found");
-            this.RestoreStrippedRuntimeEntries();
+            this.RestoreStripOperations();
             return;
         }
 
@@ -232,7 +234,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Required dependency recon88.MultiSave is not loaded.", LogLevel.Error);
             this.WarnPlayer("error.multisave-not-loaded");
-            this.RestoreStrippedRuntimeEntries();
+            this.RestoreStripOperations();
             return;
         }
 
@@ -240,7 +242,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Could not find Multi Save - Continued's internal backup method. Make sure the installed version is supported.", LogLevel.Error);
             this.WarnPlayer("error.multisave-hook-missing");
-            this.RestoreStrippedRuntimeEntries();
+            this.RestoreStripOperations();
             return;
         }
 
@@ -312,56 +314,366 @@ public sealed class ModEntry : Mod
         return true;
     }
 
-    private string? GetKnownIncompatibleLoadedModName()
+    private List<StripOperation> DiscoverStripOperations()
     {
-        foreach (IManifest manifest in this.Helper.ModRegistry.GetAll().Select(mod => mod.Manifest))
+        List<StripOperation> results = new();
+        HashSet<object> visited = new(ReferenceEqualityComparer.Instance);
+
+        foreach (object root in this.GetGraphRoots())
         {
-            if (KnownIncompatibleModNames.Contains(manifest.Name))
-                return manifest.Name;
+            try
+            {
+                this.ScanObjectGraph(root, root.GetType().Name, results, visited, depth: 0);
+            }
+            catch (Exception ex)
+            {
+                this.Monitor.Log(
+                    $"Emergency Mode skipped scanning root '{root.GetType().FullName}' due to reflection scan error: {ex.GetType().Name}: {ex.Message}",
+                    LogLevel.Trace
+                );
+            }
         }
 
-        return null;
+        return results;
     }
 
-    private List<StrippedCharacterEntry> GetKnownIncompatibleRuntimeEntries()
+    private IEnumerable<object> GetGraphRoots()
     {
-        List<StrippedCharacterEntry> result = new();
-
         foreach (GameLocation location in Game1.locations)
-        {
-            foreach (NPC character in location.characters)
-            {
-                string? fullName = character.GetType().FullName;
-                if (fullName is not null && KnownIncompatibleRuntimeTypeNames.Contains(fullName))
-                    result.Add(new StrippedCharacterEntry(location, character));
-            }
-        }
+            yield return location;
 
-        return result;
+        yield return Game1.player;
+        yield return Game1.netWorldState;
+        yield return Game1.stats;
     }
 
-    private void StripRuntimeEntries(List<StrippedCharacterEntry> entries)
+    private void ScanObjectGraph(object? value, string path, List<StripOperation> results, HashSet<object> visited, int depth)
     {
-        this.RestoreStrippedRuntimeEntries();
+        if (value is null)
+            return;
 
-        foreach (StrippedCharacterEntry entry in entries)
+        Type type = value.GetType();
+        if (this.IsSimpleType(type) || depth > GraphScanMaxDepth)
+            return;
+
+        if (!type.IsValueType && !visited.Add(value))
+            return;
+
+        if (value is Array array)
         {
-            if (entry.Location.characters.Contains(entry.Character))
+            this.ScanArray(array, path, results, visited, depth);
+            return;
+        }
+
+        if (value is IDictionary dictionary)
+        {
+            this.ScanDictionary(dictionary, path, results, visited, depth);
+            return;
+        }
+
+        if (value is IList list)
+        {
+            this.ScanList(list, path, results, visited, depth);
+            return;
+        }
+
+        foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (field.IsStatic)
+                continue;
+
+            object? fieldValue;
+            try
             {
-                entry.Location.characters.Remove(entry.Character);
-                this.strippedCharacters.Add(entry);
+                fieldValue = field.GetValue(value);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (fieldValue is null)
+                continue;
+
+            Type fieldValueType = fieldValue.GetType();
+            string fieldPath = path + "." + field.Name;
+
+            if (this.IsKnownEmergencyStrippableType(fieldValueType))
+            {
+                if (!this.TryCreateFieldStripOperation(value, field, fieldValue, fieldPath, out StripOperation? operation))
+                    continue;
+
+                if (operation is not null)
+                    results.Add(operation);
+
+                continue;
+            }
+
+            try
+            {
+                this.ScanObjectGraph(fieldValue, fieldPath, results, visited, depth + 1);
+            }
+            catch
+            {
+                // best-effort scanning only; skip branches that can't be reflected safely
+            }
+        }
+    }
+
+    private void ScanArray(Array array, string path, List<StripOperation> results, HashSet<object> visited, int depth)
+    {
+        if (array.Rank != 1)
+            return;
+
+        Type elementType = array.GetType().GetElementType() ?? typeof(object);
+        if (elementType.IsValueType)
+            return;
+
+        int lowerBound = array.GetLowerBound(0);
+        int upperBound = array.GetUpperBound(0);
+
+        for (int i = lowerBound; i <= upperBound; i++)
+        {
+            object? item;
+            try
+            {
+                item = array.GetValue(i);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (item is null)
+                continue;
+
+            string itemPath = $"{path}[{i}]";
+
+            if (this.IsKnownEmergencyStrippableType(item.GetType()))
+            {
+                object capturedItem = item;
+                int capturedIndex = i;
+
+                StripOperation operation = new(
+                    capturedItem.GetType().FullName ?? capturedItem.GetType().Name,
+                    itemPath,
+                    apply: () => array.SetValue(null, capturedIndex),
+                    restore: () => array.SetValue(capturedItem, capturedIndex)
+                );
+
+                results.Add(operation);
+                continue;
+            }
+
+            try
+            {
+                this.ScanObjectGraph(item, itemPath, results, visited, depth + 1);
+            }
+            catch
+            {
+                // best-effort scanning only
+            }
+        }
+    }
+
+    private void ScanDictionary(IDictionary dictionary, string path, List<StripOperation> results, HashSet<object> visited, int depth)
+    {
+        List<DictionaryEntry> entries = new();
+        foreach (DictionaryEntry entry in dictionary)
+            entries.Add(entry);
+
+        foreach (DictionaryEntry entry in entries)
+        {
+            string itemPath = $"{path}[{entry.Key}]";
+
+            bool removeEntry = false;
+            string? typeName = null;
+
+            if (entry.Key is not null && this.IsKnownEmergencyStrippableType(entry.Key.GetType()))
+            {
+                removeEntry = true;
+                typeName = entry.Key.GetType().FullName ?? entry.Key.GetType().Name;
+            }
+
+            if (entry.Value is not null && this.IsKnownEmergencyStrippableType(entry.Value.GetType()))
+            {
+                removeEntry = true;
+                typeName ??= entry.Value.GetType().FullName ?? entry.Value.GetType().Name;
+            }
+
+            if (removeEntry && entry.Key is not null)
+            {
+                object capturedKey = entry.Key;
+                object? capturedValue = entry.Value;
+
+                StripOperation operation = new(
+                    typeName ?? "UnknownType",
+                    itemPath,
+                    apply: () => dictionary.Remove(capturedKey),
+                    restore: () => dictionary[capturedKey] = capturedValue
+                );
+
+                results.Add(operation);
+                continue;
+            }
+
+            if (entry.Key is not null)
+            {
+                try
+                {
+                    this.ScanObjectGraph(entry.Key, itemPath + ".Key", results, visited, depth + 1);
+                }
+                catch
+                {
+                    // best-effort scanning only
+                }
+            }
+
+            if (entry.Value is not null)
+            {
+                try
+                {
+                    this.ScanObjectGraph(entry.Value, itemPath + ".Value", results, visited, depth + 1);
+                }
+                catch
+                {
+                    // best-effort scanning only
+                }
+            }
+        }
+    }
+
+    private void ScanList(IList list, string path, List<StripOperation> results, HashSet<object> visited, int depth)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            object? item;
+            try
+            {
+                item = list[i];
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (item is null)
+                continue;
+
+            string itemPath = $"{path}[{i}]";
+
+            if (this.IsKnownEmergencyStrippableType(item.GetType()))
+            {
+                object capturedItem = item;
+                int capturedIndex = i;
+
+                if (!list.IsReadOnly && !list.IsFixedSize)
+                {
+                    StripOperation operation = new(
+                        capturedItem.GetType().FullName ?? capturedItem.GetType().Name,
+                        itemPath,
+                        apply: () => list.Remove(capturedItem),
+                        restore: () =>
+                        {
+                            int index = Math.Min(capturedIndex, list.Count);
+                            list.Insert(index, capturedItem);
+                        }
+                    );
+
+                    results.Add(operation);
+                }
+                else if (!list.IsReadOnly && list.IsFixedSize)
+                {
+                    StripOperation operation = new(
+                        capturedItem.GetType().FullName ?? capturedItem.GetType().Name,
+                        itemPath,
+                        apply: () => list[capturedIndex] = null,
+                        restore: () => list[capturedIndex] = capturedItem
+                    );
+
+                    results.Add(operation);
+                }
+
+                continue;
+            }
+
+            try
+            {
+                this.ScanObjectGraph(item, itemPath, results, visited, depth + 1);
+            }
+            catch
+            {
+                // best-effort scanning only
+            }
+        }
+    }
+
+    private bool TryCreateFieldStripOperation(object owner, FieldInfo field, object fieldValue, string path, out StripOperation? operation)
+    {
+        operation = null;
+
+        if (field.IsInitOnly)
+            return false;
+
+        if (field.FieldType.IsValueType)
+            return false;
+
+        operation = new StripOperation(
+            fieldValue.GetType().FullName ?? fieldValue.GetType().Name,
+            path,
+            apply: () => field.SetValue(owner, null),
+            restore: () => field.SetValue(owner, fieldValue)
+        );
+
+        return true;
+    }
+
+    private bool IsKnownEmergencyStrippableType(Type type)
+    {
+        string? fullName = type.FullName;
+        return fullName is not null && KnownEmergencyStrippableTypeNames.Contains(fullName);
+    }
+
+    private bool IsSimpleType(Type type)
+    {
+        if (type.IsPrimitive || type.IsEnum || type.IsValueType)
+            return true;
+
+        if (type == typeof(string) || type == typeof(decimal))
+            return true;
+
+        if (typeof(Delegate).IsAssignableFrom(type))
+            return true;
+
+        return false;
+    }
+
+    private void ApplyStripOperations(List<StripOperation> operations)
+    {
+        this.RestoreStripOperations();
+
+        foreach (StripOperation operation in operations)
+        {
+            try
+            {
+                operation.Apply();
+                this.activeStripOperations.Add(operation);
+            }
+            catch (Exception ex)
+            {
+                this.Monitor.Log($"Failed to apply Emergency Mode strip operation for '{operation.TypeName}' at '{operation.Path}': {ex}", LogLevel.Warn);
             }
         }
 
-        if (this.strippedCharacters.Count > 0)
+        if (this.activeStripOperations.Count > 0)
         {
-            string joinedTypes = string.Join(", ", this.strippedCharacters
-                .Select(entry => entry.Character.GetType().FullName)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct());
+            string joinedTypes = string.Join(", ", this.activeStripOperations
+                .Select(operation => operation.TypeName)
+                .Distinct()
+                .OrderBy(name => name));
 
             this.Monitor.Log(
-                $"Emergency Mode stripped {this.strippedCharacters.Count} known incompatible runtime object(s) before saving: {joinedTypes}",
+                $"Emergency Mode stripped {this.activeStripOperations.Count} incompatible runtime reference(s) before saving: {joinedTypes}",
                 LogLevel.Warn
             );
 
@@ -369,18 +681,25 @@ public sealed class ModEntry : Mod
         }
     }
 
-    private void RestoreStrippedRuntimeEntries()
+    private void RestoreStripOperations()
     {
-        if (this.strippedCharacters.Count == 0)
+        if (this.activeStripOperations.Count == 0)
             return;
 
-        foreach (StrippedCharacterEntry entry in this.strippedCharacters)
+        for (int i = this.activeStripOperations.Count - 1; i >= 0; i--)
         {
-            if (!entry.Location.characters.Contains(entry.Character))
-                entry.Location.characters.Add(entry.Character);
+            StripOperation operation = this.activeStripOperations[i];
+            try
+            {
+                operation.Restore();
+            }
+            catch (Exception ex)
+            {
+                this.Monitor.Log($"Failed to restore Emergency Mode strip operation for '{operation.TypeName}' at '{operation.Path}': {ex}", LogLevel.Warn);
+            }
         }
 
-        this.strippedCharacters.Clear();
+        this.activeStripOperations.Clear();
     }
 
     private void ResolveHooks()
@@ -455,7 +774,6 @@ public sealed class ModEntry : Mod
     {
         bool gmcmLoaded = this.Helper.ModRegistry.Get(GmcmUniqueId) is not null;
         bool multiSaveLoaded = this.Helper.ModRegistry.Get(MultiSaveUniqueId) is not null;
-        string? incompatibleModName = this.GetKnownIncompatibleLoadedModName();
 
         this.Monitor.Log($"{this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
         this.Monitor.Log($"GMCM detected: {gmcmLoaded}", LogLevel.Trace);
@@ -463,14 +781,6 @@ public sealed class ModEntry : Mod
         this.Monitor.Log($"Save menu resolved: {this.saveMenuType is not null}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save backup hook resolved: {this.multiSaveBackupMethod is not null}", LogLevel.Trace);
         this.Monitor.Log($"Emergency Mode enabled: {this.config.EnableEmergencyMode}", LogLevel.Trace);
-
-        if (incompatibleModName is not null)
-        {
-            this.Monitor.Log(
-                $"Known incompatible mod detected for mid-day checkpoint saving: {incompatibleModName}. Checkpoint hotkey will be blocked while it is installed.",
-                LogLevel.Warn
-            );
-        }
     }
 
     private string T(string key)
@@ -489,7 +799,7 @@ public sealed class ModEntry : Mod
 
     private void ResetState()
     {
-        this.RestoreStrippedRuntimeEntries();
+        this.RestoreStripOperations();
         this.SetState(SaveState.Idle);
     }
 
