@@ -5,7 +5,7 @@
   "Description": "Create a daytime checkpoint save, then ask Multi Save - Continued to create a backup save point.",
   "UniqueID": "NoobSama101.MultiSaveCheckpoint",
   "EntryDll": "MultiSaveCheckpoint.dll",
-  "MinimumApiVersion": "4.0.0",
+  "MinimumApiVersion": "4.5.0",
   "UpdateKeys": [
         "Nexus:45258"
     ],

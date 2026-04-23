@@ -19,11 +19,14 @@ public sealed class ModEntry : Mod
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(20);
     private const int SaveFailureGraceTicks = 5;
 
+    // Known incompatible mods which always break checkpoint saving.
+    // Emergency Mode does NOT override these, because the bad state isn't something this mod can safely strip.
     private static readonly HashSet<string> KnownIncompatibleModNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "Unlockable Bundles"
     };
 
+    // Known incompatible runtime types which can be temporarily stripped in Emergency Mode.
     private static readonly HashSet<string> KnownIncompatibleRuntimeTypeNames = new(StringComparer.Ordinal)
     {
         "FarmTypeManager.Monsters.MummyFTM"
@@ -37,6 +40,18 @@ public sealed class ModEntry : Mod
         CreatingMultiSaveBackup
     }
 
+    private sealed class StrippedCharacterEntry
+    {
+        public GameLocation Location { get; }
+        public NPC Character { get; }
+
+        public StrippedCharacterEntry(GameLocation location, NPC character)
+        {
+            this.Location = location;
+            this.Character = character;
+        }
+    }
+
     private ModConfig config = null!;
     private MethodInfo? multiSaveBackupMethod;
     private Type? saveMenuType;
@@ -44,6 +59,7 @@ public sealed class ModEntry : Mod
     private DateTime stateChangedUtc = DateTime.MinValue;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
     private int saveMenuClosedTicks = 0;
+    private readonly List<StrippedCharacterEntry> strippedCharacters = new();
 
     public override void Entry(IModHelper helper)
     {
@@ -179,16 +195,27 @@ public sealed class ModEntry : Mod
             return;
         }
 
-        string? incompatibleRuntimeType = this.GetKnownIncompatibleRuntimeTypeName();
-        if (incompatibleRuntimeType is not null)
+        List<StrippedCharacterEntry> incompatibleRuntimeEntries = this.GetKnownIncompatibleRuntimeEntries();
+        if (incompatibleRuntimeEntries.Count > 0 && !this.config.EnableEmergencyMode)
         {
+            string joinedTypes = string.Join(", ", incompatibleRuntimeEntries
+                .Select(entry => entry.Character.GetType().FullName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct());
+
             this.Monitor.Log(
-                $"Checkpoint saving was blocked because the current world contains the known incompatible runtime type '{incompatibleRuntimeType}'.",
+                $"Checkpoint saving was blocked because the current world contains known incompatible runtime objects: {joinedTypes}. " +
+                "Enable Emergency Mode to strip these objects before saving.",
                 LogLevel.Warn
             );
 
             this.WarnPlayer("error.known-incompatible-runtime");
             return;
+        }
+
+        if (incompatibleRuntimeEntries.Count > 0 && this.config.EnableEmergencyMode)
+        {
+            this.StripRuntimeEntries(incompatibleRuntimeEntries);
         }
 
         this.ResolveHooks();
@@ -197,6 +224,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Could not find StardewValley.Menus.SaveGameMenu. The game may have changed its save UI internals.", LogLevel.Error);
             this.WarnPlayer("error.save-menu-not-found");
+            this.RestoreStrippedRuntimeEntries();
             return;
         }
 
@@ -204,6 +232,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Required dependency recon88.MultiSave is not loaded.", LogLevel.Error);
             this.WarnPlayer("error.multisave-not-loaded");
+            this.RestoreStrippedRuntimeEntries();
             return;
         }
 
@@ -211,6 +240,7 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log("Could not find Multi Save - Continued's internal backup method. Make sure the installed version is supported.", LogLevel.Error);
             this.WarnPlayer("error.multisave-hook-missing");
+            this.RestoreStrippedRuntimeEntries();
             return;
         }
 
@@ -293,19 +323,64 @@ public sealed class ModEntry : Mod
         return null;
     }
 
-    private string? GetKnownIncompatibleRuntimeTypeName()
+    private List<StrippedCharacterEntry> GetKnownIncompatibleRuntimeEntries()
     {
+        List<StrippedCharacterEntry> result = new();
+
         foreach (GameLocation location in Game1.locations)
         {
             foreach (NPC character in location.characters)
             {
                 string? fullName = character.GetType().FullName;
                 if (fullName is not null && KnownIncompatibleRuntimeTypeNames.Contains(fullName))
-                    return fullName;
+                    result.Add(new StrippedCharacterEntry(location, character));
             }
         }
 
-        return null;
+        return result;
+    }
+
+    private void StripRuntimeEntries(List<StrippedCharacterEntry> entries)
+    {
+        this.RestoreStrippedRuntimeEntries();
+
+        foreach (StrippedCharacterEntry entry in entries)
+        {
+            if (entry.Location.characters.Contains(entry.Character))
+            {
+                entry.Location.characters.Remove(entry.Character);
+                this.strippedCharacters.Add(entry);
+            }
+        }
+
+        if (this.strippedCharacters.Count > 0)
+        {
+            string joinedTypes = string.Join(", ", this.strippedCharacters
+                .Select(entry => entry.Character.GetType().FullName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct());
+
+            this.Monitor.Log(
+                $"Emergency Mode stripped {this.strippedCharacters.Count} known incompatible runtime object(s) before saving: {joinedTypes}",
+                LogLevel.Warn
+            );
+
+            this.ShowPlayer("message.emergency-stripped");
+        }
+    }
+
+    private void RestoreStrippedRuntimeEntries()
+    {
+        if (this.strippedCharacters.Count == 0)
+            return;
+
+        foreach (StrippedCharacterEntry entry in this.strippedCharacters)
+        {
+            if (!entry.Location.characters.Contains(entry.Character))
+                entry.Location.characters.Add(entry.Character);
+        }
+
+        this.strippedCharacters.Clear();
     }
 
     private void ResolveHooks()
@@ -361,6 +436,14 @@ public sealed class ModEntry : Mod
 
         gmcm.AddBoolOption(
             this.ModManifest,
+            getValue: () => this.config.EnableEmergencyMode,
+            setValue: value => this.config.EnableEmergencyMode = value,
+            name: () => this.T("gmcm.option.emergency-mode.name"),
+            tooltip: () => this.T("gmcm.option.emergency-mode.tooltip")
+        );
+
+        gmcm.AddBoolOption(
+            this.ModManifest,
             getValue: () => this.config.ShowHudMessages,
             setValue: value => this.config.ShowHudMessages = value,
             name: () => this.T("gmcm.option.show-hud.name"),
@@ -379,6 +462,7 @@ public sealed class ModEntry : Mod
         this.Monitor.Log($"Multi Save - Continued detected: {multiSaveLoaded}", LogLevel.Trace);
         this.Monitor.Log($"Save menu resolved: {this.saveMenuType is not null}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save backup hook resolved: {this.multiSaveBackupMethod is not null}", LogLevel.Trace);
+        this.Monitor.Log($"Emergency Mode enabled: {this.config.EnableEmergencyMode}", LogLevel.Trace);
 
         if (incompatibleModName is not null)
         {
@@ -405,6 +489,7 @@ public sealed class ModEntry : Mod
 
     private void ResetState()
     {
+        this.RestoreStrippedRuntimeEntries();
         this.SetState(SaveState.Idle);
     }
 
