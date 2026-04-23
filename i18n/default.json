@@ -4,12 +4,12 @@
   "gmcm.option.save-key.name": "Checkpoint save key",
   "gmcm.option.save-key.tooltip": "Press this key in-game to create a checkpoint save and then a Multi Save backup.",
   "gmcm.option.emergency-mode.name": "Enable Emergency Mode",
-  "gmcm.option.emergency-mode.tooltip": "Best-effort mode. Temporarily strips known incompatible runtime objects before saving, then restores them after the checkpoint completes. This does not override hard blocks for fully incompatible mods.",
+  "gmcm.option.emergency-mode.tooltip": "Best-effort mode. Temporarily strips known incompatible runtime references from the live save graph before saving, then restores them after the checkpoint completes. This helps with cases like Farm Type Manager mummy monsters and Unlockable Bundles shop objects, but does not guarantee compatibility with every mod.",
   "gmcm.option.show-hud.name": "Show HUD messages",
   "gmcm.option.show-hud.tooltip": "Show short in-game messages when a checkpoint save starts, succeeds, or fails.",
   "message.saving": "Saving checkpoint...",
   "message.created": "Checkpoint save created.",
-  "message.emergency-stripped": "Emergency Mode stripped known incompatible runtime objects before saving.",
+  "message.emergency-stripped": "Emergency Mode stripped known incompatible runtime references before saving.",
   "error.host-only": "Only the host can create a checkpoint save.",
   "error.already-running": "A checkpoint save is already running.",
   "error.close-menus": "Close menus before creating a checkpoint save.",
@@ -24,6 +24,5 @@
   "error.multisave-backup": "Checkpoint save finished, but the Multi Save backup failed.",
   "error.timeout": "Checkpoint save timed out and was reset.",
   "error.save-failed": "Checkpoint save failed. Another mod may not support mid-day saving.",
-  "error.known-incompatible-mod": "Checkpoint saving is blocked because a known incompatible mod is installed.",
-  "error.known-incompatible-runtime": "Checkpoint saving is blocked because the current world contains a known incompatible runtime object. Enable Emergency Mode to try a best-effort checkpoint."
+  "error.known-incompatible-runtime": "Checkpoint saving is blocked because the current save graph contains known incompatible runtime objects. Enable Emergency Mode to try a best-effort checkpoint."
 }
