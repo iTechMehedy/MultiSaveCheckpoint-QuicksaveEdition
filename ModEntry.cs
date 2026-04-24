@@ -16,7 +16,6 @@ public sealed class ModEntry : Mod
     private const string MultiSaveTypeName = "MultiSave.ModEntry";
     private const string SaveMenuTypeName = "StardewValley.Menus.SaveGameMenu";
     private const string GmcmUniqueId = "spacechase0.GenericModConfigMenu";
-    private const string QuickSaveUniqueId = "DLX.QuickSave";
 
     private static readonly TimeSpan ButtonCooldown = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(20);
@@ -35,7 +34,6 @@ public sealed class ModEntry : Mod
         Idle,
         OpeningSaveMenu,
         WaitingForVanillaSave,
-        WaitingForQuickSave,
         CreatingMultiSaveBackup
     }
 
@@ -73,7 +71,6 @@ public sealed class ModEntry : Mod
     private ModConfig config = null!;
     private MethodInfo? multiSaveBackupMethod;
     private Type? saveMenuType;
-    private IQuickSaveApi? quickSaveApi;
     private SaveState state = SaveState.Idle;
     private DateTime stateChangedUtc = DateTime.MinValue;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
@@ -202,59 +199,28 @@ public sealed class ModEntry : Mod
             return;
         }
 
+        List<StripOperation> stripOperations = this.DiscoverStripOperations();
+        if (stripOperations.Count > 0 && !this.config.EnableEmergencyMode)
+        {
+            string joinedTypes = string.Join(", ", stripOperations
+                .Select(operation => operation.TypeName)
+                .Distinct()
+                .OrderBy(name => name));
+
+            this.Monitor.Log(
+                $"Checkpoint saving was blocked because the current save graph contains known incompatible runtime objects: {joinedTypes}. " +
+                "Enable Emergency Mode to try a best-effort checkpoint.",
+                LogLevel.Warn
+            );
+
+            this.WarnPlayer("error.known-incompatible-runtime");
+            return;
+        }
+
+        if (stripOperations.Count > 0 && this.config.EnableEmergencyMode)
+            this.ApplyStripOperations(stripOperations);
+
         this.ResolveHooks();
-
-        bool useQuickSaveApi = this.config.PreferQuickSaveApi && this.quickSaveApi is not null;
-
-        if (!useQuickSaveApi)
-        {
-            List<StripOperation> stripOperations = this.DiscoverStripOperations();
-            if (stripOperations.Count > 0 && !this.config.EnableEmergencyMode)
-            {
-                string joinedTypes = string.Join(", ", stripOperations
-                    .Select(operation => operation.TypeName)
-                    .Distinct()
-                    .OrderBy(name => name));
-
-                this.Monitor.Log(
-                    $"Checkpoint saving was blocked because the current save graph contains known incompatible runtime objects: {joinedTypes}. " +
-                    "Enable Emergency Mode to try a best-effort checkpoint.",
-                    LogLevel.Warn
-                );
-
-                this.WarnPlayer("error.known-incompatible-runtime");
-                return;
-            }
-
-            if (stripOperations.Count > 0 && this.config.EnableEmergencyMode)
-                this.ApplyStripOperations(stripOperations);
-        }
-
-        if (useQuickSaveApi)
-        {
-            try
-            {
-                this.SetState(SaveState.WaitingForQuickSave);
-
-                if (!this.quickSaveApi!.TrySave(this.ModManifest))
-                {
-                    this.WarnPlayer("error.quicksave-blocked");
-                    this.ResetState();
-                    return;
-                }
-
-                this.ShowPlayer("message.saving");
-                this.Monitor.Log("Triggered QuickSave API for a checkpoint save.", LogLevel.Info);
-                return;
-            }
-            catch (Exception ex)
-            {
-                this.Monitor.Log($"Failed to trigger QuickSave API: {ex}", LogLevel.Error);
-                this.WarnPlayer("error.quicksave-blocked");
-                this.ResetState();
-                return;
-            }
-        }
 
         if (this.saveMenuType is null)
         {
@@ -740,7 +706,6 @@ public sealed class ModEntry : Mod
     {
         this.ResolveSaveMenuType();
         this.ResolveMultiSaveBackupHook();
-        this.ResolveQuickSaveApi();
     }
 
     private void ResolveSaveMenuType()
@@ -756,58 +721,6 @@ public sealed class ModEntry : Mod
             .FirstOrDefault(type => type is not null);
 
         this.multiSaveBackupMethod = multiSaveType?.GetMethod("SaveBackup", BindingFlags.NonPublic | BindingFlags.Static);
-    }
-
-
-    private void ResolveQuickSaveApi()
-    {
-        IQuickSaveApi? newApi = this.Helper.ModRegistry.GetApi<IQuickSaveApi>(QuickSaveUniqueId);
-        if (ReferenceEquals(newApi, this.quickSaveApi))
-            return;
-
-        if (this.quickSaveApi is not null)
-            this.quickSaveApi.SavedEvent -= this.OnQuickSaveSaved;
-
-        this.quickSaveApi = newApi;
-
-        if (this.quickSaveApi is not null)
-            this.quickSaveApi.SavedEvent += this.OnQuickSaveSaved;
-    }
-
-    private void OnQuickSaveSaved(object sender, IQuickSaveApi.ISavedEventArgs e)
-    {
-        if (this.state != SaveState.WaitingForQuickSave)
-            return;
-
-        this.SetState(SaveState.CreatingMultiSaveBackup);
-
-        try
-        {
-            this.Monitor.Log("QuickSave finished. Asking Multi Save - Continued to create a backup save point.", LogLevel.Info);
-
-            if (!this.TryCreateMultiSaveBackup())
-            {
-                this.WarnPlayer("error.multisave-backup");
-                return;
-            }
-
-            this.ShowPlayer("message.created");
-        }
-        catch (TargetInvocationException ex)
-        {
-            Exception root = ex.InnerException ?? ex;
-            this.Monitor.Log($"Checkpoint backup failed after QuickSave: {root}", LogLevel.Error);
-            this.WarnPlayer("error.multisave-backup");
-        }
-        catch (Exception ex)
-        {
-            this.Monitor.Log($"Checkpoint backup failed after QuickSave: {ex}", LogLevel.Error);
-            this.WarnPlayer("error.multisave-backup");
-        }
-        finally
-        {
-            this.ResetState();
-        }
     }
 
     private void RegisterWithGmcm()
@@ -848,15 +761,6 @@ public sealed class ModEntry : Mod
             tooltip: () => this.T("gmcm.option.emergency-mode.tooltip")
         );
 
-
-        gmcm.AddBoolOption(
-            this.ModManifest,
-            getValue: () => this.config.PreferQuickSaveApi,
-            setValue: value => this.config.PreferQuickSaveApi = value,
-            name: () => this.T("gmcm.option.prefer-quicksave.name"),
-            tooltip: () => this.T("gmcm.option.prefer-quicksave.tooltip")
-        );
-
         gmcm.AddBoolOption(
             this.ModManifest,
             getValue: () => this.config.ShowHudMessages,
@@ -870,16 +774,13 @@ public sealed class ModEntry : Mod
     {
         bool gmcmLoaded = this.Helper.ModRegistry.Get(GmcmUniqueId) is not null;
         bool multiSaveLoaded = this.Helper.ModRegistry.Get(MultiSaveUniqueId) is not null;
-        bool quickSaveLoaded = this.Helper.ModRegistry.Get(QuickSaveUniqueId) is not null;
 
         this.Monitor.Log($"{this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
         this.Monitor.Log($"GMCM detected: {gmcmLoaded}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save - Continued detected: {multiSaveLoaded}", LogLevel.Trace);
-        this.Monitor.Log($"QuickSave detected: {quickSaveLoaded}", LogLevel.Trace);
         this.Monitor.Log($"Save menu resolved: {this.saveMenuType is not null}", LogLevel.Trace);
         this.Monitor.Log($"Multi Save backup hook resolved: {this.multiSaveBackupMethod is not null}", LogLevel.Trace);
         this.Monitor.Log($"Emergency Mode enabled: {this.config.EnableEmergencyMode}", LogLevel.Trace);
-        this.Monitor.Log($"Prefer QuickSave API: {this.config.PreferQuickSaveApi}", LogLevel.Trace);
     }
 
     private string T(string key)

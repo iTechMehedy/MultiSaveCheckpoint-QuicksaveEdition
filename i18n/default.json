@@ -24,8 +24,5 @@
   "error.multisave-backup": "Checkpoint save finished, but the Multi Save backup failed.",
   "error.timeout": "Checkpoint save timed out and was reset.",
   "error.save-failed": "Checkpoint save failed. Another mod may not support mid-day saving.",
-  "error.known-incompatible-runtime": "Checkpoint saving is blocked because the current save graph contains known incompatible runtime objects. Enable Emergency Mode to try a best-effort checkpoint.",
-  "gmcm.option.prefer-quicksave.name": "Prefer QuickSave API",
-  "gmcm.option.prefer-quicksave.tooltip": "If QuickSave is installed, use its compatibility API to create the checkpoint save first, then ask Multi Save - Continued to create the backup save point. Recommended for big modpacks and Unlockable Bundles.",
-  "error.quicksave-blocked": "Checkpoint save was blocked by QuickSave or current game state."
+  "error.known-incompatible-runtime": "Checkpoint saving is blocked because the current save graph contains known incompatible runtime objects. Enable Emergency Mode to try a best-effort checkpoint."
 }
