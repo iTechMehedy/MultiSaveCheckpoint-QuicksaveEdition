@@ -24,7 +24,6 @@ public sealed class ModEntry : Mod
     private const string VanillaSaveInfoFileName = "SaveGameInfo";
     private const string LiveCheckpointMarkerFileName = "CheckpointBridge_Live.marker";
     private const string DeepWoodsMaxHouseTypeName = "DeepWoodsMod.DeepWoodsMaxHouse";
-    private const string EastScarpValkyrieWarpRoomName = "EastScarp_ValkyrieWarpRoom";
 
     private enum SaveState
     {
@@ -348,36 +347,22 @@ public sealed class ModEntry : Mod
     {
         this.RestoreStrippedLocations();
 
-        List<string> strippedReasons = new();
-
         for (int i = Game1.locations.Count - 1; i >= 0; i--)
         {
             GameLocation location = Game1.locations[i];
             string? fullName = location.GetType().FullName;
-            string nameOrUnique = location.NameOrUniqueName;
 
-            bool isDeepWoodsMaxHouse = string.Equals(fullName, DeepWoodsMaxHouseTypeName, StringComparison.Ordinal);
-            bool isEastScarpWarpRoom = string.Equals(nameOrUnique, EastScarpValkyrieWarpRoomName, StringComparison.Ordinal);
-
-            if (!isDeepWoodsMaxHouse && !isEastScarpWarpRoom)
+            if (!string.Equals(fullName, DeepWoodsMaxHouseTypeName, StringComparison.Ordinal))
                 continue;
 
             this.strippedLocations.Add(new RemovedLocationEntry(location, i));
-
-            if (isDeepWoodsMaxHouse)
-                strippedReasons.Add(DeepWoodsMaxHouseTypeName);
-
-            if (isEastScarpWarpRoom)
-                strippedReasons.Add(EastScarpValkyrieWarpRoomName);
-
             Game1.locations.RemoveAt(i);
         }
 
         if (this.strippedLocations.Count > 0)
         {
-            string joined = string.Join(", ", strippedReasons.Distinct().OrderBy(p => p));
             this.Monitor.Log(
-                $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {joined}",
+                $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {DeepWoodsMaxHouseTypeName}",
                 LogLevel.Warn
             );
 
