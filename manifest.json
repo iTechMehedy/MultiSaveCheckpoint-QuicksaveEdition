@@ -2,7 +2,7 @@
   "Name": "MultiSave Checkpoint",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Press a key to save your current state into Multi Save - Continued.",
+  "Description": "Press F6 to trigger a QuickSave-compatible live checkpoint save, then automatically create a Multi Save - Continued checkpoint backup.",
   "UniqueID": "NoobSama101.MultiSaveCheckpoint",
   "EntryDll": "MultiSaveCheckpoint.dll",
   "MinimumApiVersion": "4.5.0",

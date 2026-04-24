@@ -1,6 +1,6 @@
 {
   "gmcm.section-title": "Live checkpoint",
-  "gmcm.paragraph": "Press a key to save your current state into Multi Save - Continued.",
+  "gmcm.paragraph": "Press F6 to save your current state into Multi Save - Continued.",
   "gmcm.option.save-key.name": "Save key",
   "gmcm.option.save-key.tooltip": "Press to create a checkpoint.",
   "gmcm.option.show-hud.name": "Show HUD messages",
