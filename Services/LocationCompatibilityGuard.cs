@@ -26,35 +26,24 @@ internal sealed class LocationCompatibilityGuard
 
         List<string> strippedReasons = new();
 
-        for (int i = Game1.locations.Count - 1; i >= 0; i--)
+        for (int index = Game1.locations.Count - 1; index >= 0; index--)
         {
-            GameLocation location = Game1.locations[i];
-            string? fullName = location.GetType().FullName;
-            string nameOrUnique = location.NameOrUniqueName;
+            GameLocation location = Game1.locations[index];
 
-            bool isDeepWoodsMaxHouse = string.Equals(fullName, ModConstants.DeepWoodsMaxHouseTypeName, StringComparison.Ordinal);
-            bool isEastScarpWarpRoom = string.Equals(nameOrUnique, ModConstants.EastScarpValkyrieWarpRoomName, StringComparison.Ordinal);
-
-            if (!isDeepWoodsMaxHouse && !isEastScarpWarpRoom)
+            if (!this.ShouldStrip(location, out string? reason))
                 continue;
 
-            this.strippedLocations.Add(new RemovedLocationEntry(location, i));
-
-            if (isDeepWoodsMaxHouse)
-                strippedReasons.Add(ModConstants.DeepWoodsMaxHouseTypeName);
-
-            if (isEastScarpWarpRoom)
-                strippedReasons.Add(ModConstants.EastScarpValkyrieWarpRoomName);
-
-            Game1.locations.RemoveAt(i);
+            this.strippedLocations.Add(new RemovedLocationEntry(location, index));
+            strippedReasons.Add(reason!);
+            Game1.locations.RemoveAt(index);
         }
 
         if (this.strippedLocations.Count == 0)
             return;
 
-        string joined = string.Join(", ", strippedReasons.Distinct().OrderBy(value => value));
+        string joinedReasons = string.Join(", ", strippedReasons.Distinct().OrderBy(value => value));
         this.monitor.Log(
-            $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {joined}",
+            $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {joinedReasons}",
             LogLevel.Warn
         );
 
@@ -74,5 +63,24 @@ internal sealed class LocationCompatibilityGuard
         }
 
         this.strippedLocations.Clear();
+    }
+
+    private bool ShouldStrip(GameLocation location, out string? reason)
+    {
+        string? fullName = location.GetType().FullName;
+        if (string.Equals(fullName, ModConstants.DeepWoodsMaxHouseTypeName, StringComparison.Ordinal))
+        {
+            reason = ModConstants.DeepWoodsMaxHouseTypeName;
+            return true;
+        }
+
+        if (string.Equals(location.NameOrUniqueName, ModConstants.EastScarpValkyrieWarpRoomName, StringComparison.Ordinal))
+        {
+            reason = ModConstants.EastScarpValkyrieWarpRoomName;
+            return true;
+        }
+
+        reason = null;
+        return false;
     }
 }
