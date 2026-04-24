@@ -7,8 +7,8 @@
   "EntryDll": "MultiSaveCheckpoint.dll",
   "MinimumApiVersion": "4.5.0",
   "UpdateKeys": [
-    "Nexus:45258"
-  ],
+        "Nexus:45258"
+    ],
   "Dependencies": [
     {
       "UniqueID": "recon88.MultiSave",
@@ -17,10 +17,6 @@
     },
     {
       "UniqueID": "spacechase0.GenericModConfigMenu",
-      "IsRequired": false
-    },
-    {
-      "UniqueID": "DLX.QuickSave",
       "IsRequired": false
     }
   ]
