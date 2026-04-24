@@ -35,38 +35,33 @@ internal sealed class ModIntegrationManager
 
     public bool IsGmcmLoaded()
     {
-        return this.helper.ModRegistry.Get(ModConstants.GmcmUniqueId) is not null;
+        return this.IsModLoaded(ModConstants.GmcmUniqueId);
     }
 
     public bool IsQuickSaveLoaded()
     {
-        return this.helper.ModRegistry.Get(ModConstants.QuickSaveUniqueId) is not null;
+        return this.IsModLoaded(ModConstants.QuickSaveUniqueId);
     }
 
     public bool IsMultiSaveLoaded()
     {
-        return this.helper.ModRegistry.Get(ModConstants.MultiSaveUniqueId) is not null;
+        return this.IsModLoaded(ModConstants.MultiSaveUniqueId);
+    }
+
+    private bool IsModLoaded(string uniqueId)
+    {
+        return this.helper.ModRegistry.Get(uniqueId) is not null;
     }
 
     private void ResolveQuickSaveApi()
     {
-        IQuickSaveApi? newApi = this.helper.ModRegistry.GetApi<IQuickSaveApi>(ModConstants.QuickSaveUniqueId);
-        if (ReferenceEquals(newApi, this.quickSaveApi))
+        IQuickSaveApi? resolvedApi = this.helper.ModRegistry.GetApi<IQuickSaveApi>(ModConstants.QuickSaveUniqueId);
+        if (ReferenceEquals(resolvedApi, this.quickSaveApi))
             return;
 
-        if (this.quickSaveApi is not null)
-        {
-            this.quickSaveApi.SavedEvent -= this.HandleQuickSaveSaved;
-            this.quickSaveApi.LoadedEvent -= this.HandleQuickSaveLoaded;
-        }
-
-        this.quickSaveApi = newApi;
-
-        if (this.quickSaveApi is not null)
-        {
-            this.quickSaveApi.SavedEvent += this.HandleQuickSaveSaved;
-            this.quickSaveApi.LoadedEvent += this.HandleQuickSaveLoaded;
-        }
+        this.UnsubscribeQuickSaveEvents(this.quickSaveApi);
+        this.quickSaveApi = resolvedApi;
+        this.SubscribeQuickSaveEvents(this.quickSaveApi);
     }
 
     private void ResolveMultiSaveBackupHook()
@@ -77,6 +72,24 @@ internal sealed class ModIntegrationManager
             .FirstOrDefault(type => type is not null);
 
         this.MultiSaveBackupMethod = multiSaveType?.GetMethod("SaveBackup", BindingFlags.NonPublic | BindingFlags.Static);
+    }
+
+    private void SubscribeQuickSaveEvents(IQuickSaveApi? api)
+    {
+        if (api is null)
+            return;
+
+        api.SavedEvent += this.HandleQuickSaveSaved;
+        api.LoadedEvent += this.HandleQuickSaveLoaded;
+    }
+
+    private void UnsubscribeQuickSaveEvents(IQuickSaveApi? api)
+    {
+        if (api is null)
+            return;
+
+        api.SavedEvent -= this.HandleQuickSaveSaved;
+        api.LoadedEvent -= this.HandleQuickSaveLoaded;
     }
 
     private void HandleQuickSaveSaved(object sender, ISavedEventArgs e)
