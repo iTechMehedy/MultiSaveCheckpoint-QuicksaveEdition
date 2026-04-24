@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using MultiSaveCheckpoint.Infrastructure;
-using MultiSaveCheckpoint.Models;
 using StardewModdingAPI;
 using StardewValley;
 
@@ -21,17 +20,17 @@ internal sealed class CheckpointStorage
 
     public string GetCurrentSaveFolderName()
     {
-        return this.GetPaths().SaveFolderName;
+        return SaveGame.FilterFileName(Game1.GetSaveGameName(false)) + "_" + Game1.uniqueIDForThisGame;
     }
 
     public string GetCurrentSaveDirectoryPath()
     {
-        return this.GetPaths().SaveDirectoryPath;
+        return Path.Combine(Program.GetSavesFolder(), this.GetCurrentSaveFolderName());
     }
 
     public bool HasLiveCheckpointMarker()
     {
-        return File.Exists(this.GetPaths().LiveCheckpointMarkerPath);
+        return File.Exists(this.GetLiveCheckpointMarkerPath());
     }
 
     public void ResetSessionState()
@@ -41,17 +40,17 @@ internal sealed class CheckpointStorage
 
     public void MarkLiveCheckpointAvailable()
     {
-        CheckpointPaths paths = this.GetPaths();
-        Directory.CreateDirectory(paths.SaveDirectoryPath);
-        File.WriteAllText(paths.LiveCheckpointMarkerPath, "LiveCheckpoint");
+        string markerPath = this.GetLiveCheckpointMarkerPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
+        File.WriteAllText(markerPath, "LiveCheckpoint");
 
         this.liveMarkerConsumedThisSession = true;
-        this.monitor.Log($"[MSC-SYNC-006] Wrote live checkpoint marker to '{paths.LiveCheckpointMarkerPath}' and marked it consumed for the current session.", LogLevel.Trace);
+        this.monitor.Log($"[MSC-SYNC-006] Wrote live checkpoint marker to '{markerPath}' and marked it consumed for the current session.", LogLevel.Trace);
     }
 
     public void DeleteLiveCheckpointMarker(string reason)
     {
-        string markerPath = this.GetPaths().LiveCheckpointMarkerPath;
+        string markerPath = this.GetLiveCheckpointMarkerPath();
         if (!File.Exists(markerPath))
             return;
 
@@ -73,33 +72,39 @@ internal sealed class CheckpointStorage
 
     public bool TrySyncQuickSaveIntoVanillaSlot(out string error)
     {
-        CheckpointPaths paths = this.GetPaths();
+        string saveFolderName = this.GetCurrentSaveFolderName();
+        string saveDirPath = this.GetCurrentSaveDirectoryPath();
 
-        if (!Directory.Exists(paths.SaveDirectoryPath))
+        string quickSaveDataPath = Path.Combine(saveDirPath, ModConstants.QuickSaveFileName);
+        string quickSaveInfoPath = Path.Combine(saveDirPath, ModConstants.QuickSaveInfoFileName);
+        string vanillaDataPath = Path.Combine(saveDirPath, saveFolderName);
+        string vanillaInfoPath = Path.Combine(saveDirPath, ModConstants.VanillaSaveInfoFileName);
+
+        if (!Directory.Exists(saveDirPath))
         {
-            error = $"[MSC-SYNC-003] Save directory does not exist. SaveDir='{paths.SaveDirectoryPath}'.";
+            error = $"[MSC-SYNC-003] Save directory does not exist. SaveDir='{saveDirPath}'.";
             return false;
         }
 
-        if (!File.Exists(paths.QuickSaveDataPath) || !File.Exists(paths.QuickSaveInfoPath))
+        if (!File.Exists(quickSaveDataPath) || !File.Exists(quickSaveInfoPath))
         {
             error =
                 "[MSC-SYNC-004] QuickSave finished, but the expected files were not found. " +
-                $"QuickSaveDataExists={File.Exists(paths.QuickSaveDataPath)}, QuickSaveInfoExists={File.Exists(paths.QuickSaveInfoPath)}, " +
-                $"QuickSaveData='{paths.QuickSaveDataPath}', QuickSaveInfo='{paths.QuickSaveInfoPath}', SaveDir='{paths.SaveDirectoryPath}'. This usually means QuickSave saved somewhere else, the files were cleaned up early, or the save never completed correctly.";
+                $"QuickSaveDataExists={File.Exists(quickSaveDataPath)}, QuickSaveInfoExists={File.Exists(quickSaveInfoPath)}, " +
+                $"QuickSaveData='{quickSaveDataPath}', QuickSaveInfo='{quickSaveInfoPath}', SaveDir='{saveDirPath}'. This usually means QuickSave saved somewhere else, the files were cleaned up early, or the save never completed correctly.";
             return false;
         }
 
         try
         {
-            File.Copy(paths.QuickSaveDataPath, paths.VanillaDataPath, overwrite: true);
-            File.Copy(paths.QuickSaveInfoPath, paths.VanillaInfoPath, overwrite: true);
+            File.Copy(quickSaveDataPath, vanillaDataPath, overwrite: true);
+            File.Copy(quickSaveInfoPath, vanillaInfoPath, overwrite: true);
         }
         catch (Exception ex)
         {
             error =
                 "[MSC-SYNC-005] Copy into the vanilla save slot failed. " +
-                $"QuickSaveData='{paths.QuickSaveDataPath}', QuickSaveInfo='{paths.QuickSaveInfoPath}', VanillaData='{paths.VanillaDataPath}', VanillaInfo='{paths.VanillaInfoPath}'. " +
+                $"QuickSaveData='{quickSaveDataPath}', QuickSaveInfo='{quickSaveInfoPath}', VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}'. " +
                 $"Exception: {ex}";
             return false;
         }
@@ -108,7 +113,7 @@ internal sealed class CheckpointStorage
 
         this.monitor.Log(
             "[MSC-SYNC-009] Synced QuickSave files into the vanilla save slot before creating Multi Save backup. " +
-            $"VanillaData='{paths.VanillaDataPath}', VanillaInfo='{paths.VanillaInfoPath}'.",
+            $"VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}'.",
             LogLevel.Trace
         );
 
@@ -116,19 +121,8 @@ internal sealed class CheckpointStorage
         return true;
     }
 
-    private CheckpointPaths GetPaths()
+    private string GetLiveCheckpointMarkerPath()
     {
-        string saveFolderName = SaveGame.FilterFileName(Game1.GetSaveGameName(false)) + "_" + Game1.uniqueIDForThisGame;
-        string saveDirectoryPath = Path.Combine(Program.GetSavesFolder(), saveFolderName);
-
-        return new CheckpointPaths(
-            SaveFolderName: saveFolderName,
-            SaveDirectoryPath: saveDirectoryPath,
-            QuickSaveDataPath: Path.Combine(saveDirectoryPath, ModConstants.QuickSaveFileName),
-            QuickSaveInfoPath: Path.Combine(saveDirectoryPath, ModConstants.QuickSaveInfoFileName),
-            VanillaDataPath: Path.Combine(saveDirectoryPath, saveFolderName),
-            VanillaInfoPath: Path.Combine(saveDirectoryPath, ModConstants.VanillaSaveInfoFileName),
-            LiveCheckpointMarkerPath: Path.Combine(saveDirectoryPath, ModConstants.LiveCheckpointMarkerFileName)
-        );
+        return Path.Combine(this.GetCurrentSaveDirectoryPath(), ModConstants.LiveCheckpointMarkerFileName);
     }
 }
