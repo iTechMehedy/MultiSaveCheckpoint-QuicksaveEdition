@@ -45,7 +45,7 @@ internal sealed class CheckpointStorage
         File.WriteAllText(markerPath, "LiveCheckpoint");
 
         this.liveMarkerConsumedThisSession = true;
-        this.monitor.Log($"[MSC-SYNC-006] Wrote live checkpoint marker to '{markerPath}' and marked it consumed for the current session.", LogLevel.Trace);
+        this.monitor.Log($"Wrote live checkpoint marker to '{markerPath}' and marked it consumed for the current session.", LogLevel.Trace);
     }
 
     public void DeleteLiveCheckpointMarker(string reason)
@@ -57,11 +57,11 @@ internal sealed class CheckpointStorage
         try
         {
             File.Delete(markerPath);
-            this.monitor.Log($"[MSC-SYNC-007] Deleted live checkpoint marker because {reason}.", LogLevel.Trace);
+            this.monitor.Log($"Deleted live checkpoint marker because {reason}.", LogLevel.Trace);
         }
         catch (Exception ex)
         {
-            this.monitor.Log($"[MSC-SYNC-008] Failed to delete live checkpoint marker at '{markerPath}': {ex}", LogLevel.Warn);
+            this.monitor.Log($"Failed to delete live checkpoint marker at '{markerPath}': {ex}", LogLevel.Warn);
         }
     }
 
@@ -82,16 +82,16 @@ internal sealed class CheckpointStorage
 
         if (!Directory.Exists(saveDirPath))
         {
-            error = $"[MSC-SYNC-003] Save directory does not exist. SaveDir='{saveDirPath}'.";
+            error = $"Save directory does not exist. SaveDir='{saveDirPath}'.";
             return false;
         }
 
         if (!File.Exists(quickSaveDataPath) || !File.Exists(quickSaveInfoPath))
         {
             error =
-                "[MSC-SYNC-004] QuickSave finished, but the expected files were not found. " +
+                "QuickSave completed, but the expected QuickSave files were not found. " +
                 $"QuickSaveDataExists={File.Exists(quickSaveDataPath)}, QuickSaveInfoExists={File.Exists(quickSaveInfoPath)}, " +
-                $"QuickSaveData='{quickSaveDataPath}', QuickSaveInfo='{quickSaveInfoPath}', SaveDir='{saveDirPath}'. This usually means QuickSave saved somewhere else, the files were cleaned up early, or the save never completed correctly.";
+                $"QuickSaveData='{quickSaveDataPath}', QuickSaveInfo='{quickSaveInfoPath}', SaveDir='{saveDirPath}'.";
             return false;
         }
 
@@ -103,7 +103,7 @@ internal sealed class CheckpointStorage
         catch (Exception ex)
         {
             error =
-                "[MSC-SYNC-005] Copy into the vanilla save slot failed. " +
+                "Copying QuickSave files into the vanilla save slot failed. " +
                 $"QuickSaveData='{quickSaveDataPath}', QuickSaveInfo='{quickSaveInfoPath}', VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}'. " +
                 $"Exception: {ex}";
             return false;
@@ -112,7 +112,7 @@ internal sealed class CheckpointStorage
         this.MarkLiveCheckpointAvailable();
 
         this.monitor.Log(
-            "[MSC-SYNC-009] Synced QuickSave files into the vanilla save slot before creating Multi Save backup. " +
+            "Synced QuickSave files into the vanilla save slot before creating Multi Save backup. " +
             $"VanillaData='{vanillaDataPath}', VanillaInfo='{vanillaInfoPath}'.",
             LogLevel.Trace
         );
