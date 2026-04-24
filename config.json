@@ -1,4 +1,5 @@
 {
   "SaveKey": "F6",
-  "ShowHudMessages": true
+  "ShowHudMessages": true,
+  "LoadStyle": "LiveCheckpoint"
 }
