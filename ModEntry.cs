@@ -1,116 +1,102 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
+using MultiSaveCheckpoint.Infrastructure;
+using MultiSaveCheckpoint.Models;
+using MultiSaveCheckpoint.Services;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
-using StardewValley;
 
 namespace MultiSaveCheckpoint;
 
 public sealed class ModEntry : Mod
 {
-    private const string MultiSaveUniqueId = "recon88.MultiSave";
-    private const string MultiSaveTypeName = "MultiSave.ModEntry";
-    private const string SaveMenuTypeName = "StardewValley.Menus.SaveGameMenu";
-    private const string GmcmUniqueId = "spacechase0.GenericModConfigMenu";
-
-    private static readonly TimeSpan ButtonCooldown = TimeSpan.FromSeconds(1.5);
-    private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(20);
-    private const int SaveFailureGraceTicks = 5;
-
-    private static readonly HashSet<string> KnownIncompatibleModNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Unlockable Bundles"
-    };
-
-    private static readonly HashSet<string> KnownIncompatibleRuntimeTypeNames = new(StringComparer.Ordinal)
-    {
-        "FarmTypeManager.Monsters.MummyFTM"
-    };
-
-    private enum SaveState
-    {
-        Idle,
-        OpeningSaveMenu,
-        WaitingForVanillaSave,
-        CreatingMultiSaveBackup
-    }
-
     private ModConfig config = null!;
-    private MethodInfo? multiSaveBackupMethod;
-    private Type? saveMenuType;
-    private SaveState state = SaveState.Idle;
-    private DateTime stateChangedUtc = DateTime.MinValue;
+    private PlayerNotifier notifier = null!;
+    private LocationCompatibilityGuard locationGuard = null!;
+    private CheckpointStorage checkpointStorage = null!;
+    private ModIntegrationManager integrations = null!;
+    private GmcmRegistrar gmcmRegistrar = null!;
+
+    private CheckpointWorkflowState state = CheckpointWorkflowState.Idle;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
-    private int saveMenuClosedTicks = 0;
+    private DateTime quickSaveStartedUtc = DateTime.MinValue;
+    private bool pendingAutoQuickLoad;
+    private bool autoQuickLoadInProgress;
 
     public override void Entry(IModHelper helper)
     {
         this.config = helper.ReadConfig<ModConfig>();
 
+        this.notifier = new PlayerNotifier(
+            shouldShowHudMessages: () => this.config.ShowHudMessages,
+            translate: this.Translate
+        );
+
+        this.locationGuard = new LocationCompatibilityGuard(
+            this.Monitor,
+            notifyPlayer: translationKey => this.notifier.Show(translationKey)
+        );
+
+        this.checkpointStorage = new CheckpointStorage(this.Monitor);
+        this.integrations = new ModIntegrationManager(helper, this.OnQuickSaveSaved, this.OnQuickSaveLoaded);
+        this.gmcmRegistrar = new GmcmRegistrar(helper, this.ModManifest, this.Translate);
+
         helper.Events.GameLoop.GameLaunched += this.OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded += this.OnSaveLoaded;
-        helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
-        helper.Events.Input.ButtonPressed += this.OnButtonPressed;
         helper.Events.GameLoop.Saved += this.OnSaved;
+        helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
         helper.Events.GameLoop.ReturnedToTitle += this.OnReturnedToTitle;
+        helper.Events.Input.ButtonPressed += this.OnButtonPressed;
     }
+
+    private string CurrentSaveFolder => this.checkpointStorage.GetCurrentSaveFolderName();
 
     private void OnGameLaunched(object? sender, GameLaunchedEventArgs e)
     {
-        this.ResolveHooks();
-        this.RegisterWithGmcm();
+        this.integrations.ResolveAll();
+        this.gmcmRegistrar.Register(() => this.config, newConfig => this.config = newConfig);
         this.LogStartupDetails();
     }
 
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
     {
-        this.ResolveHooks();
-        this.ResetState();
+        this.integrations.ResolveAll();
+        this.ResetTransientState();
+
+        if (!this.ShouldOfferAutoLoad())
+            return;
+
+        this.pendingAutoQuickLoad = true;
+        this.Monitor.Log(
+            $"[MSC-LOAD-001] Found live checkpoint marker. Next tick will call QuickSave.TryLoad. SaveFolder='{this.CurrentSaveFolder}'.",
+            LogLevel.Info
+        );
+    }
+
+    private void OnSaved(object? sender, SavedEventArgs e)
+    {
+        if (this.state != CheckpointWorkflowState.Idle || !this.checkpointStorage.HasLiveCheckpointMarker())
+            return;
+
+        this.checkpointStorage.DeleteLiveCheckpointMarker("a normal save completed");
+        this.checkpointStorage.ResetSessionState();
     }
 
     private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
     {
-        this.ResetState();
+        this.checkpointStorage.ResetSessionState();
+        this.ResetTransientState();
     }
 
     private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
     {
-        if (this.state == SaveState.Idle)
-            return;
-
-        if (this.state == SaveState.WaitingForVanillaSave)
+        if (this.pendingAutoQuickLoad)
         {
-            if (Game1.activeClickableMenu is null)
-            {
-                this.saveMenuClosedTicks++;
-
-                if (this.saveMenuClosedTicks > SaveFailureGraceTicks)
-                {
-                    this.Monitor.Log(
-                        "Vanilla save menu closed and the Saved event did not fire within the grace period. " +
-                        "The checkpoint save likely failed because another mod blocked serialization.",
-                        LogLevel.Warn
-                    );
-
-                    this.WarnPlayer("error.save-failed");
-                    this.ResetState();
-                    return;
-                }
-            }
-            else
-            {
-                this.saveMenuClosedTicks = 0;
-            }
+            this.TryStartAutoQuickLoad();
+            return;
         }
 
-        if (DateTime.UtcNow - this.stateChangedUtc < SaveTimeout)
-            return;
-
-        this.Monitor.Log($"Checkpoint save timed out while in state '{this.state}'. Resetting internal state.", LogLevel.Warn);
-        this.WarnPlayer("error.timeout");
-        this.ResetState();
+        this.MonitorPendingQuickSave();
     }
 
     private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
@@ -120,303 +106,316 @@ public sealed class ModEntry : Mod
 
         this.Helper.Input.SuppressActiveKeybinds(this.config.SaveKey);
 
-        if (DateTime.UtcNow - this.lastButtonPressedUtc < ButtonCooldown)
+        if (!this.IsOutsideButtonCooldown())
             return;
 
         this.lastButtonPressedUtc = DateTime.UtcNow;
 
         if (!Context.IsMainPlayer)
         {
-            this.WarnPlayer("error.host-only");
+            this.Monitor.Log("[MSC-PRE-001] Checkpoint start blocked. In multiplayer, only the host/main player can create a live checkpoint.", LogLevel.Warn);
+            this.notifier.Warn("error.host-only");
             return;
         }
 
-        if (this.state != SaveState.Idle)
-        {
-            this.WarnPlayer("error.already-running");
+        this.integrations.ResolveAll();
+
+        if (!this.CanStartCheckpoint())
             return;
-        }
 
-        if (Game1.activeClickableMenu is not null)
-        {
-            this.WarnPlayer("error.close-menus");
-            return;
-        }
-
-        if (Game1.currentMinigame is not null)
-        {
-            this.WarnPlayer("error.minigame");
-            return;
-        }
-
-        if (Game1.dialogueUp)
-        {
-            this.WarnPlayer("error.dialogue");
-            return;
-        }
-
-        if (Game1.fadeToBlack)
-        {
-            this.WarnPlayer("error.fade");
-            return;
-        }
-
-        if (Game1.eventUp || Game1.CurrentEvent is not null)
-        {
-            this.WarnPlayer("error.event");
-            return;
-        }
-
-        string? incompatibleModName = this.GetKnownIncompatibleLoadedModName();
-        if (incompatibleModName is not null)
-        {
-            this.Monitor.Log(
-                $"Checkpoint saving was blocked because the loaded mod '{incompatibleModName}' is known to break mid-day save serialization.",
-                LogLevel.Warn
-            );
-
-            this.WarnPlayer("error.known-incompatible-mod");
-            return;
-        }
-
-        string? incompatibleRuntimeType = this.GetKnownIncompatibleRuntimeTypeName();
-        if (incompatibleRuntimeType is not null)
-        {
-            this.Monitor.Log(
-                $"Checkpoint saving was blocked because the current world contains the known incompatible runtime type '{incompatibleRuntimeType}'.",
-                LogLevel.Warn
-            );
-
-            this.WarnPlayer("error.known-incompatible-runtime");
-            return;
-        }
-
-        this.ResolveHooks();
-
-        if (this.saveMenuType is null)
-        {
-            this.Monitor.Log("Could not find StardewValley.Menus.SaveGameMenu. The game may have changed its save UI internals.", LogLevel.Error);
-            this.WarnPlayer("error.save-menu-not-found");
-            return;
-        }
-
-        if (this.Helper.ModRegistry.Get(MultiSaveUniqueId) is null)
-        {
-            this.Monitor.Log("Required dependency recon88.MultiSave is not loaded.", LogLevel.Error);
-            this.WarnPlayer("error.multisave-not-loaded");
-            return;
-        }
-
-        if (this.multiSaveBackupMethod is null)
-        {
-            this.Monitor.Log("Could not find Multi Save - Continued's internal backup method. Make sure the installed version is supported.", LogLevel.Error);
-            this.WarnPlayer("error.multisave-hook-missing");
-            return;
-        }
-
-        try
-        {
-            this.SetState(SaveState.OpeningSaveMenu);
-
-            object? saveMenu = Activator.CreateInstance(this.saveMenuType, nonPublic: true);
-            if (saveMenu is not StardewValley.Menus.IClickableMenu clickableMenu)
-                throw new InvalidOperationException("SaveGameMenu instance could not be created as an IClickableMenu.");
-
-            Game1.activeClickableMenu = clickableMenu;
-            this.SetState(SaveState.WaitingForVanillaSave);
-            this.saveMenuClosedTicks = 0;
-
-            this.ShowPlayer("message.saving");
-            this.Monitor.Log("Opened the vanilla save menu for a checkpoint save.", LogLevel.Info);
-        }
-        catch (Exception ex)
-        {
-            this.Monitor.Log($"Failed to open the vanilla save menu: {ex}", LogLevel.Error);
-            this.WarnPlayer("error.open-save-menu");
-            this.ResetState();
-        }
+        this.BeginCheckpoint();
     }
 
-    private void OnSaved(object? sender, SavedEventArgs e)
+    private void OnQuickSaveSaved(object sender, ISavedEventArgs e)
     {
-        if (this.state != SaveState.WaitingForVanillaSave)
+        if (this.state != CheckpointWorkflowState.WaitingForQuickSave)
             return;
 
-        this.SetState(SaveState.CreatingMultiSaveBackup);
+        this.state = CheckpointWorkflowState.CreatingMultiSaveBackup;
 
         try
         {
-            this.Monitor.Log("Vanilla save finished. Asking Multi Save - Continued to create a backup save point.", LogLevel.Info);
+            this.Monitor.Log(
+                "[MSC-SYNC-001] QuickSave finished. Syncing QuickSave files into the vanilla save slot, then calling Multi Save backup.",
+                LogLevel.Info
+            );
 
-            if (!this.TryCreateMultiSaveBackup())
+            if (!this.checkpointStorage.TrySyncQuickSaveIntoVanillaSlot(out string syncError))
             {
-                this.WarnPlayer("error.multisave-backup");
+                this.Monitor.Log($"[MSC-SYNC-002] Checkpoint sync failed. {syncError}", LogLevel.Error);
+                this.notifier.Warn("error.quicksave-sync-failed");
                 return;
             }
 
-            this.ShowPlayer("message.created");
+            if (!this.TryCreateMultiSaveBackup())
+            {
+                this.notifier.Warn("error.multisave-backup");
+                return;
+            }
+
+            this.notifier.Show("message.created");
         }
         catch (TargetInvocationException ex)
         {
             Exception root = ex.InnerException ?? ex;
-            this.Monitor.Log($"Checkpoint backup failed: {root}", LogLevel.Error);
-            this.WarnPlayer("error.multisave-backup");
+            this.Monitor.Log(
+                $"[MSC-MS-001] Multi Save backup threw after QuickSave sync. SaveFolder='{this.CurrentSaveFolder}'. RootException: {root}",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.multisave-backup");
         }
         catch (Exception ex)
         {
-            this.Monitor.Log($"Checkpoint backup failed: {ex}", LogLevel.Error);
-            this.WarnPlayer("error.multisave-backup");
+            this.Monitor.Log(
+                $"[MSC-MS-002] Checkpoint bridge failed after QuickSave sync. SaveFolder='{this.CurrentSaveFolder}'. Exception: {ex}",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.multisave-backup");
         }
         finally
         {
-            this.ResetState();
+            this.ResetTransientState();
         }
+    }
+
+    private void OnQuickSaveLoaded(object sender, ILoadedEventArgs e)
+    {
+        if (!this.autoQuickLoadInProgress)
+            return;
+
+        this.autoQuickLoadInProgress = false;
+        this.pendingAutoQuickLoad = false;
+        this.notifier.Show("message.live-loaded");
+        this.Monitor.Log("[MSC-LOAD-002] QuickSave finished loading the live checkpoint.", LogLevel.Info);
+    }
+
+    private bool ShouldOfferAutoLoad()
+    {
+        return this.state == CheckpointWorkflowState.Idle
+            && this.checkpointStorage.HasLiveCheckpointMarker()
+            && !this.checkpointStorage.LiveMarkerConsumedThisSession;
+    }
+
+    private bool IsOutsideButtonCooldown()
+    {
+        return DateTime.UtcNow - this.lastButtonPressedUtc >= ModConstants.ButtonCooldown;
+    }
+
+    private void BeginCheckpoint()
+    {
+        this.locationGuard.StripKnownQuickSaveIncompatibleLocations();
+
+        if (!this.TryStartQuickSave())
+        {
+            this.ResetTransientState();
+            return;
+        }
+
+        this.state = CheckpointWorkflowState.WaitingForQuickSave;
+        this.quickSaveStartedUtc = DateTime.UtcNow;
+        this.notifier.Show("message.saving");
+        this.Monitor.Log(
+            $"[MSC-QS-006] Checkpoint started. Waiting for QuickSave SavedEvent. SaveFolder='{this.CurrentSaveFolder}'.",
+            LogLevel.Info
+        );
+    }
+
+    private bool TryStartQuickSave()
+    {
+        try
+        {
+            return this.integrations.QuickSaveApi!.TrySave(this.ModManifest);
+        }
+        catch (Exception ex)
+        {
+            this.Monitor.Log(
+                $"[MSC-QS-004] QuickSave.TrySave threw an exception(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.CurrentSaveFolder}'. Exception: {ex}",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.quicksave-blocked");
+            return false;
+        }
+    }
+
+    private void MonitorPendingQuickSave()
+    {
+        if (this.state != CheckpointWorkflowState.WaitingForQuickSave)
+            return;
+
+        IQuickSaveApi? quickSaveApi = this.integrations.QuickSaveApi;
+        if (quickSaveApi is null)
+        {
+            this.Monitor.Log(
+                $"[MSC-QS-001] Checkpoint canceled while waiting for QuickSave. The QuickSave API is missing. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.quicksave-missing");
+            this.ResetTransientState();
+            return;
+        }
+
+        TimeSpan elapsed = DateTime.UtcNow - this.quickSaveStartedUtc;
+
+        if (!quickSaveApi.IsSaving && elapsed > ModConstants.QuickSaveFailureGracePeriod)
+        {
+            this.Monitor.Log(
+                $"[MSC-QS-002] QuickSave stopped before the SavedEvent reached MultiSaveCheckpoint. ElapsedMs={(int)elapsed.TotalMilliseconds}, GraceMs={(int)ModConstants.QuickSaveFailureGracePeriod.TotalMilliseconds}, SaveFolder='{this.CurrentSaveFolder}'. Common causes: QuickSave aborted, another mod interrupted saving, or the event never fired.",
+                LogLevel.Warn
+            );
+            this.notifier.Warn("error.quicksave-failed");
+            this.ResetTransientState();
+            return;
+        }
+
+        if (elapsed > ModConstants.QuickSaveFailureTimeout)
+        {
+            this.Monitor.Log(
+                $"[MSC-QS-003] QuickSave timeout. ElapsedMs={(int)elapsed.TotalMilliseconds}, TimeoutMs={(int)ModConstants.QuickSaveFailureTimeout.TotalMilliseconds}, SaveFolder='{this.CurrentSaveFolder}'. QuickSave started, but this mod never received SavedEvent.",
+                LogLevel.Warn
+            );
+            this.notifier.Warn("error.quicksave-failed");
+            this.ResetTransientState();
+        }
+    }
+
+    private void TryStartAutoQuickLoad()
+    {
+        if (!Context.IsWorldReady)
+            return;
+
+        this.integrations.ResolveAll();
+
+        IQuickSaveApi? quickSaveApi = this.integrations.QuickSaveApi;
+        if (quickSaveApi is null)
+        {
+            this.pendingAutoQuickLoad = false;
+            this.Monitor.Log(
+                $"[MSC-LOAD-003] Auto-load canceled. QuickSave API is missing. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.quicksave-missing");
+            return;
+        }
+
+        if (quickSaveApi.IsSaving || quickSaveApi.IsLoading)
+            return;
+
+        this.pendingAutoQuickLoad = false;
+
+        try
+        {
+            this.checkpointStorage.MarkLiveCheckpointConsumed(true);
+            this.checkpointStorage.DeleteLiveCheckpointMarker("the live checkpoint auto-load is starting");
+
+            if (!quickSaveApi.TryLoad(this.ModManifest))
+            {
+                this.checkpointStorage.MarkLiveCheckpointConsumed(false);
+                this.Monitor.Log(
+                    $"[MSC-LOAD-004] QuickSave.TryLoad returned false while starting live checkpoint restore. QuickSave refused to load the temporary checkpoint. SaveFolder='{this.CurrentSaveFolder}'.",
+                    LogLevel.Warn
+                );
+                this.notifier.Warn("error.live-load-blocked");
+                return;
+            }
+
+            this.autoQuickLoadInProgress = true;
+            this.notifier.Show("message.live-loading");
+            this.Monitor.Log("[MSC-LOAD-005] Triggered QuickSave load from the live checkpoint marker to restore position and time.", LogLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            this.autoQuickLoadInProgress = false;
+            this.checkpointStorage.MarkLiveCheckpointConsumed(false);
+            this.Monitor.Log(
+                $"[MSC-LOAD-006] QuickSave.TryLoad threw an exception(requester='{this.ModManifest.UniqueID}'). SaveFolder='{this.CurrentSaveFolder}'. Exception: {ex}",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.live-load-blocked");
+        }
+    }
+
+    private bool CanStartCheckpoint()
+    {
+        if (this.state != CheckpointWorkflowState.Idle)
+        {
+            this.Monitor.Log($"[MSC-PRE-002] Checkpoint start blocked. Current state is '{this.state}', expected '{CheckpointWorkflowState.Idle}'.", LogLevel.Warn);
+            this.notifier.Warn("error.already-running");
+            return false;
+        }
+
+        if (this.integrations.QuickSaveApi is null)
+        {
+            this.Monitor.Log(
+                $"[MSC-PRE-003] Checkpoint start blocked. QuickSave API not found. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.quicksave-missing");
+            return false;
+        }
+
+        if (this.integrations.MultiSaveBackupMethod is null)
+        {
+            this.Monitor.Log(
+                $"[MSC-PRE-004] Checkpoint start blocked. Multi Save backup hook could not be resolved. Expected type '{ModConstants.MultiSaveTypeName}' and private static method 'SaveBackup'. LoadedModPresent={this.integrations.IsMultiSaveLoaded()}.",
+                LogLevel.Error
+            );
+            this.notifier.Warn("error.multisave-hook-missing");
+            return false;
+        }
+
+        if (this.integrations.QuickSaveApi.IsSaving || this.integrations.QuickSaveApi.IsLoading)
+        {
+            this.Monitor.Log(
+                $"[MSC-PRE-005] Checkpoint start blocked. QuickSave is busy. IsSaving={this.integrations.QuickSaveApi.IsSaving}, IsLoading={this.integrations.QuickSaveApi.IsLoading}.",
+                LogLevel.Warn
+            );
+            this.notifier.Warn("error.quicksave-busy");
+            return false;
+        }
+
+        return true;
     }
 
     private bool TryCreateMultiSaveBackup()
     {
-        if (this.multiSaveBackupMethod is null)
+        MethodInfo? backupMethod = this.integrations.MultiSaveBackupMethod;
+        if (backupMethod is null)
+        {
+            this.Monitor.Log("[MSC-MS-003] Multi Save backup failed. Backup hook was null at invocation time.", LogLevel.Error);
             return false;
+        }
 
-        this.multiSaveBackupMethod.Invoke(obj: null, parameters: Array.Empty<object>());
+        this.Monitor.Log(
+            $"[MSC-MS-004] Invoking Multi Save backup hook. DeclaringType='{backupMethod.DeclaringType?.FullName}', Method='{backupMethod.Name}'.",
+            LogLevel.Trace
+        );
+
+        backupMethod.Invoke(obj: null, parameters: Array.Empty<object>());
         return true;
     }
 
-    private string? GetKnownIncompatibleLoadedModName()
+    private void ResetTransientState()
     {
-        foreach (IManifest manifest in this.Helper.ModRegistry.GetAll().Select(mod => mod.Manifest))
-        {
-            if (KnownIncompatibleModNames.Contains(manifest.Name))
-                return manifest.Name;
-        }
-
-        return null;
-    }
-
-    private string? GetKnownIncompatibleRuntimeTypeName()
-    {
-        foreach (GameLocation location in Game1.locations)
-        {
-            foreach (NPC character in location.characters)
-            {
-                string? fullName = character.GetType().FullName;
-                if (fullName is not null && KnownIncompatibleRuntimeTypeNames.Contains(fullName))
-                    return fullName;
-            }
-        }
-
-        return null;
-    }
-
-    private void ResolveHooks()
-    {
-        this.ResolveSaveMenuType();
-        this.ResolveMultiSaveBackupHook();
-    }
-
-    private void ResolveSaveMenuType()
-    {
-        this.saveMenuType = typeof(Game1).Assembly.GetType(SaveMenuTypeName, throwOnError: false);
-    }
-
-    private void ResolveMultiSaveBackupHook()
-    {
-        Type? multiSaveType = AppDomain.CurrentDomain
-            .GetAssemblies()
-            .Select(assembly => assembly.GetType(MultiSaveTypeName, throwOnError: false))
-            .FirstOrDefault(type => type is not null);
-
-        this.multiSaveBackupMethod = multiSaveType?.GetMethod("SaveBackup", BindingFlags.NonPublic | BindingFlags.Static);
-    }
-
-    private void RegisterWithGmcm()
-    {
-        IGenericModConfigMenuApi? gmcm = this.Helper.ModRegistry.GetApi<IGenericModConfigMenuApi>(GmcmUniqueId);
-        if (gmcm is null)
-            return;
-
-        gmcm.Register(
-            mod: this.ModManifest,
-            reset: () => this.config = new ModConfig(),
-            save: () => this.Helper.WriteConfig(this.config)
-        );
-
-        gmcm.AddSectionTitle(
-            this.ModManifest,
-            () => this.T("gmcm.section-title")
-        );
-
-        gmcm.AddParagraph(
-            this.ModManifest,
-            () => this.T("gmcm.paragraph")
-        );
-
-        gmcm.AddKeybindList(
-            this.ModManifest,
-            getValue: () => this.config.SaveKey,
-            setValue: value => this.config.SaveKey = value,
-            name: () => this.T("gmcm.option.save-key.name"),
-            tooltip: () => this.T("gmcm.option.save-key.tooltip")
-        );
-
-        gmcm.AddBoolOption(
-            this.ModManifest,
-            getValue: () => this.config.ShowHudMessages,
-            setValue: value => this.config.ShowHudMessages = value,
-            name: () => this.T("gmcm.option.show-hud.name"),
-            tooltip: () => this.T("gmcm.option.show-hud.tooltip")
-        );
+        this.state = CheckpointWorkflowState.Idle;
+        this.quickSaveStartedUtc = DateTime.MinValue;
+        this.pendingAutoQuickLoad = false;
+        this.autoQuickLoadInProgress = false;
+        this.locationGuard.RestoreStrippedLocations();
     }
 
     private void LogStartupDetails()
     {
-        bool gmcmLoaded = this.Helper.ModRegistry.Get(GmcmUniqueId) is not null;
-        bool multiSaveLoaded = this.Helper.ModRegistry.Get(MultiSaveUniqueId) is not null;
-        string? incompatibleModName = this.GetKnownIncompatibleLoadedModName();
-
-        this.Monitor.Log($"{this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
-        this.Monitor.Log($"GMCM detected: {gmcmLoaded}", LogLevel.Trace);
-        this.Monitor.Log($"Multi Save - Continued detected: {multiSaveLoaded}", LogLevel.Trace);
-        this.Monitor.Log($"Save menu resolved: {this.saveMenuType is not null}", LogLevel.Trace);
-        this.Monitor.Log($"Multi Save backup hook resolved: {this.multiSaveBackupMethod is not null}", LogLevel.Trace);
-
-        if (incompatibleModName is not null)
-        {
-            this.Monitor.Log(
-                $"Known incompatible mod detected for mid-day checkpoint saving: {incompatibleModName}. Checkpoint hotkey will be blocked while it is installed.",
-                LogLevel.Warn
-            );
-        }
+        this.Monitor.Log($"[MSC-INIT-001] {this.ModManifest.Name} {this.ModManifest.Version} loaded.", LogLevel.Info);
+        this.Monitor.Log($"[MSC-INIT-002] GMCM detected: {this.integrations.IsGmcmLoaded()}", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-003] QuickSave detected: {this.integrations.IsQuickSaveLoaded()} (mod id: {ModConstants.QuickSaveUniqueId})", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-004] Multi Save - Continued detected: {this.integrations.IsMultiSaveLoaded()} (mod id: {ModConstants.MultiSaveUniqueId})", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-005] Multi Save backup hook resolved: {this.integrations.MultiSaveBackupMethod is not null}", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-006] Current save folder: '{this.CurrentSaveFolder}'", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-007] Live checkpoint marker present: {this.checkpointStorage.HasLiveCheckpointMarker()}", LogLevel.Trace);
     }
 
-    private string T(string key)
+    private string Translate(string key)
     {
         return this.Helper.Translation.Get(key);
-    }
-
-    private void SetState(SaveState newState)
-    {
-        this.state = newState;
-        this.stateChangedUtc = DateTime.UtcNow;
-
-        if (newState != SaveState.WaitingForVanillaSave)
-            this.saveMenuClosedTicks = 0;
-    }
-
-    private void ResetState()
-    {
-        this.SetState(SaveState.Idle);
-    }
-
-    private void ShowPlayer(string translationKey)
-    {
-        if (this.config.ShowHudMessages)
-            Game1.addHUDMessage(new HUDMessage(this.T(translationKey), HUDMessage.newQuest_type));
-    }
-
-    private void WarnPlayer(string translationKey)
-    {
-        if (this.config.ShowHudMessages)
-            Game1.addHUDMessage(new HUDMessage(this.T(translationKey), HUDMessage.error_type));
     }
 }

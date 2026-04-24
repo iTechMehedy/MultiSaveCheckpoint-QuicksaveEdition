@@ -1,19 +1,23 @@
 {
-  "Name": "MultiSave Checkpoint",
+  "Name": "MultiSave Checkpoint - Quicksave Edition",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Create a daytime checkpoint save, then ask Multi Save - Continued to create a backup save point.",
+  "Description": "Press a key to save your current state into Multi Save - Continued.",
   "UniqueID": "NoobSama101.MultiSaveCheckpoint",
   "EntryDll": "MultiSaveCheckpoint.dll",
-  "MinimumApiVersion": "4.0.0",
+  "MinimumApiVersion": "4.5.0",
   "UpdateKeys": [
-        "Nexus:45258"
-    ],
+    "Nexus:45258"
+  ],
   "Dependencies": [
     {
       "UniqueID": "recon88.MultiSave",
       "IsRequired": true,
       "MinimumVersion": "1.0.5"
+    },
+    {
+      "UniqueID": "DLX.QuickSave",
+      "IsRequired": true
     },
     {
       "UniqueID": "spacechase0.GenericModConfigMenu",
