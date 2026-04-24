@@ -1,6 +1,6 @@
 using System;
 
-namespace MultiSaveCheckpoint.Infrastructure;
+namespace MultiSaveCheckpointQuicksaveEdition.Infrastructure;
 
 internal static class ModConstants
 {

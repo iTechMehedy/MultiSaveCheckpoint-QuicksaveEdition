@@ -1,6 +1,6 @@
 # MultiSave Checkpoint - Quicksave Edition
 
-MultiSaveCheckpoint creates a **live checkpoint** by triggering **DeLiXxN's QuickSave**, copying that QuickSave into the current vanilla save slot, and then asking **recon88's Multi Save - Continued** to create a backup from that fresh state. The mod is focused on live checkpoints only. :contentReference[oaicite:0]{index=0} :contentReference[oaicite:1]{index=1}
+MultiSave Checkpoint - Quicksave Edition creates a **live checkpoint** by triggering **DeLiXxN's QuickSave**, copying that QuickSave into the current vanilla save slot, and then asking **recon88's Multi Save - Continued** to create a backup from that fresh state. The mod is focused on live checkpoints only. :contentReference[oaicite:0]{index=0} :contentReference[oaicite:1]{index=1}
 
 ## What it does
 

@@ -1,7 +1,7 @@
 using System;
 using StardewValley;
 
-namespace MultiSaveCheckpoint.Services;
+namespace MultiSaveCheckpointQuicksaveEdition.Services;
 
 internal sealed class PlayerNotifier
 {

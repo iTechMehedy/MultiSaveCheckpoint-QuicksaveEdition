@@ -1,8 +1,8 @@
 using System;
-using MultiSaveCheckpoint.Infrastructure;
+using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
 using StardewModdingAPI;
 
-namespace MultiSaveCheckpoint.Services;
+namespace MultiSaveCheckpointQuicksaveEdition.Services;
 
 internal sealed class GmcmRegistrar
 {

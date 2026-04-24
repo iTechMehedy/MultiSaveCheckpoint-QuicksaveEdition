@@ -1,10 +1,10 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using MultiSaveCheckpoint.Infrastructure;
+using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
 using StardewModdingAPI;
 
-namespace MultiSaveCheckpoint.Services;
+namespace MultiSaveCheckpointQuicksaveEdition.Services;
 
 internal sealed class ModIntegrationManager
 {

@@ -1,7 +1,7 @@
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 
-namespace MultiSaveCheckpoint;
+namespace MultiSaveCheckpointQuicksaveEdition;
 
 internal sealed class ModConfig
 {

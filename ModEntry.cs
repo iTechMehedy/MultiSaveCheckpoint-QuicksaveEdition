@@ -1,12 +1,12 @@
 using System;
 using System.Reflection;
-using MultiSaveCheckpoint.Infrastructure;
-using MultiSaveCheckpoint.Models;
-using MultiSaveCheckpoint.Services;
+using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
+using MultiSaveCheckpointQuicksaveEdition.Models;
+using MultiSaveCheckpointQuicksaveEdition.Services;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 
-namespace MultiSaveCheckpoint;
+namespace MultiSaveCheckpointQuicksaveEdition;
 
 public sealed class ModEntry : Mod
 {
@@ -259,7 +259,7 @@ public sealed class ModEntry : Mod
         if (!quickSaveApi.IsSaving && elapsed > ModConstants.QuickSaveFailureGracePeriod)
         {
             this.Monitor.Log(
-                $"[MSC-QS-002] QuickSave stopped before the SavedEvent reached MultiSaveCheckpoint. ElapsedMs={(int)elapsed.TotalMilliseconds}, GraceMs={(int)ModConstants.QuickSaveFailureGracePeriod.TotalMilliseconds}, SaveFolder='{this.CurrentSaveFolder}'. Common causes: QuickSave aborted, another mod interrupted saving, or the event never fired.",
+                $"[MSC-QS-002] QuickSave stopped before the SavedEvent reached MultiSave Checkpoint - Quicksave Edition. ElapsedMs={(int)elapsed.TotalMilliseconds}, GraceMs={(int)ModConstants.QuickSaveFailureGracePeriod.TotalMilliseconds}, SaveFolder='{this.CurrentSaveFolder}'. Common causes: QuickSave aborted, another mod interrupted saving, or the event never fired.",
                 LogLevel.Warn
             );
             this.notifier.Warn("error.quicksave-failed");

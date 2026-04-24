@@ -4,9 +4,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>MultiSaveCheckpoint</AssemblyName>
-    <RootNamespace>MultiSaveCheckpoint</RootNamespace>
-    <ModFolderName>MultiSaveCheckpoint</ModFolderName>
+    <AssemblyName>MultiSaveCheckpointQuicksaveEdition</AssemblyName>
+    <RootNamespace>MultiSaveCheckpointQuicksaveEdition</RootNamespace>
+    <ModFolderName>MultiSaveCheckpointQuicksaveEdition</ModFolderName>
     <Version>1.0.0</Version>
   </PropertyGroup>
 

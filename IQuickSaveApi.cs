@@ -1,6 +1,6 @@
 using StardewModdingAPI;
 
-namespace MultiSaveCheckpoint;
+namespace MultiSaveCheckpointQuicksaveEdition;
 
 public interface IQuickSaveApi
 {

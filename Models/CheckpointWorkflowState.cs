@@ -1,4 +1,4 @@
-namespace MultiSaveCheckpoint.Models;
+namespace MultiSaveCheckpointQuicksaveEdition.Models;
 
 internal enum CheckpointWorkflowState
 {
