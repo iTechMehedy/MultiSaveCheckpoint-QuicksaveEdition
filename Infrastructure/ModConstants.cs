@@ -1,5 +1,3 @@
-using System;
-
 namespace MultiSaveCheckpointQuicksaveEdition.Infrastructure;
 
 internal static class ModConstants
@@ -8,10 +6,7 @@ internal static class ModConstants
     public const string MultiSaveTypeName = "MultiSave.ModEntry";
     public const string QuickSaveUniqueId = "DLX.QuickSave";
     public const string GmcmUniqueId = "spacechase0.GenericModConfigMenu";
-
-    public static readonly TimeSpan ButtonCooldown = TimeSpan.FromSeconds(0.75);
-    public static readonly TimeSpan QuickSaveFailureTimeout = TimeSpan.FromSeconds(12);
-    public static readonly TimeSpan QuickSaveFailureGracePeriod = TimeSpan.FromSeconds(1);
+    public const string StandardEditionUniqueId = "NoobSama101.MultiSaveCheckpoint";
 
     public const string QuickSaveFileName = "Quicksave";
     public const string QuickSaveInfoFileName = "Quicksave_SaveGameInfo";

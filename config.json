@@ -1,4 +1,16 @@
 {
+  "EnableMod": true,
   "SaveKey": "F6",
-  "ShowHudMessages": true
+  "ShowHudMessages": true,
+  "AutoLoadLiveCheckpoint": true,
+  "DeleteMarkerOnNormalSave": true,
+  "BlockStandardEditionConflict": true,
+  "RestoreVanillaFilesIfBackupFails": true,
+  "ButtonCooldownMilliseconds": 750,
+  "QuickSaveTimeoutSeconds": 12,
+  "QuickSaveEventGraceMilliseconds": 2500,
+  "AutoLoadTimeoutSeconds": 12,
+  "QuickSaveFreshnessToleranceMilliseconds": 2000,
+  "FileCopyRetryCount": 8,
+  "FileCopyRetryDelayMilliseconds": 100
 }

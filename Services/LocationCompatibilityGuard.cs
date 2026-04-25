@@ -20,6 +20,18 @@ internal sealed class LocationCompatibilityGuard
         this.notifyPlayer = notifyPlayer;
     }
 
+    public bool IsCurrentLocationKnownIncompatible(out string reason)
+    {
+        if (Game1.currentLocation is not null && this.ShouldStrip(Game1.currentLocation, out string? match))
+        {
+            reason = match!;
+            return true;
+        }
+
+        reason = string.Empty;
+        return false;
+    }
+
     public void StripKnownQuickSaveIncompatibleLocations()
     {
         this.RestoreStrippedLocations();
@@ -29,6 +41,8 @@ internal sealed class LocationCompatibilityGuard
         for (int index = Game1.locations.Count - 1; index >= 0; index--)
         {
             GameLocation location = Game1.locations[index];
+            if (ReferenceEquals(location, Game1.currentLocation))
+                continue;
 
             if (!this.ShouldStrip(location, out string? reason))
                 continue;
@@ -43,7 +57,7 @@ internal sealed class LocationCompatibilityGuard
 
         string joinedReasons = string.Join(", ", strippedReasons.Distinct().OrderBy(value => value));
         this.monitor.Log(
-            $"Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {joinedReasons}",
+            $"[MSC-COMPAT-001] Temporarily stripped {this.strippedLocations.Count} known QuickSave-incompatible location(s) before saving: {joinedReasons}",
             LogLevel.Warn
         );
 
@@ -62,6 +76,7 @@ internal sealed class LocationCompatibilityGuard
                 Game1.locations.Insert(targetIndex, entry.Location);
         }
 
+        this.monitor.Log($"[MSC-COMPAT-002] Restored {this.strippedLocations.Count} temporarily stripped location(s).", LogLevel.Trace);
         this.strippedLocations.Clear();
     }
 

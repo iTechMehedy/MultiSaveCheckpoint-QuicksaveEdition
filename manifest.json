@@ -1,8 +1,8 @@
 {
-  "Name": "MultiSave Checkpoint - Quicksave Edition",
+  "Name": "Multi Save Checkpoint - Quicksave Edition",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Press a key to Quicksave your current state into Multi Save - Continued.",
+  "Description": "Press a key to QuickSave your current state into Multi Save - Continued.",
   "UniqueID": "NoobSama101.MultiSaveCheckpointQuicksaveEdition",
   "EntryDll": "MultiSaveCheckpointQuicksaveEdition.dll",
   "MinimumApiVersion": "4.5.0",

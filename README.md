@@ -1,45 +1,51 @@
-# MultiSave Checkpoint - Quicksave Edition
+# Multi Save Checkpoint - Quicksave Edition
 
-MultiSave Checkpoint - Quicksave Edition creates a **live checkpoint** by triggering **DeLiXxN's QuickSave**, copying that QuickSave into the current vanilla save slot, and then asking **recon88's Multi Save - Continued** to create a backup from that fresh state. The mod is focused on live checkpoints only. :contentReference[oaicite:0]{index=0} :contentReference[oaicite:1]{index=1}
+Multi Save Checkpoint - Quicksave Edition creates a live checkpoint by triggering QuickSave, validating that QuickSave wrote fresh files, syncing those files into the vanilla save slot, and then asking Multi Save - Continued to create a backup from that state.
 
-## What it does
-
-When you press the checkpoint hotkey, the mod:
-
-1. starts a QuickSave
-2. waits for QuickSave to finish
-3. copies the QuickSave files into the current main save slot
-4. calls the Multi Save - Continued backup hook
-5. writes a live checkpoint marker for restore flow
-
-If the game crashes or power goes out after the checkpoint is created, the restore flow can load that live checkpoint back in.
+This edition is for players who specifically want QuickSave-based live checkpoint behavior. It is separate from the standard vanilla-save edition.
 
 ## Required mods
 
-- **QuickSave (Save Midday)**
-- **Multi Save - Continued**
+- QuickSave
+- Multi Save - Continued
 
 ## Optional mod
 
-- **Generic Mod Config Menu**  
-  Used only for editing the hotkey and HUD message setting in-game.
+- Generic Mod Config Menu
 
-## Features
+## Main flow
 
-- one-button live checkpoint saves
-- short HUD messages
-- detailed SMAPI log messages with step codes
-- auto-load support for live checkpoint restore
-- temporary stripping of known QuickSave-incompatible locations before save
+1. Press the checkpoint key.
+2. The mod checks required APIs, multiplayer host status, conflicts, and unsafe locations.
+3. The mod starts QuickSave.
+4. The mod waits for QuickSave's `SavedEvent`.
+5. The mod validates that the QuickSave files are fresh.
+6. The mod backs up the vanilla save files.
+7. The mod copies QuickSave files into the vanilla save slot.
+8. The mod calls Multi Save - Continued's backup hook.
+9. If the backup succeeds, the mod writes a live checkpoint marker.
+10. If the backup fails, the mod can roll back the vanilla save files.
+
+## Restore flow
+
+If a live checkpoint marker exists when the save loads, the mod can trigger QuickSave load automatically. The marker is only deleted after QuickSave's `LoadedEvent` confirms that the checkpoint loaded successfully.
 
 ## Config
 
-Current config options:
-
-- **Save key**  
-  The keybind used to create a checkpoint.
-- **Show HUD messages**  
-  Shows short in-game status messages.
+- `EnableMod`: turn the mod on or off.
+- `SaveKey`: checkpoint hotkey.
+- `ShowHudMessages`: show short HUD messages.
+- `AutoLoadLiveCheckpoint`: auto-load pending live checkpoint markers.
+- `DeleteMarkerOnNormalSave`: clear the live marker after a normal save.
+- `BlockStandardEditionConflict`: block this edition if the standard edition is also installed.
+- `RestoreVanillaFilesIfBackupFails`: roll back vanilla files if Multi Save backup fails after sync.
+- `ButtonCooldownMilliseconds`: delay between checkpoint attempts.
+- `QuickSaveTimeoutSeconds`: max time to wait for QuickSave.
+- `QuickSaveEventGraceMilliseconds`: grace period after QuickSave stops saving while waiting for `SavedEvent`.
+- `AutoLoadTimeoutSeconds`: max time to wait for QuickSave load confirmation.
+- `QuickSaveFreshnessToleranceMilliseconds`: tolerance used when checking whether QuickSave files are fresh.
+- `FileCopyRetryCount`: retry count for file copy operations.
+- `FileCopyRetryDelayMilliseconds`: delay between copy retries.
 
 ## Build
 
@@ -49,133 +55,16 @@ This project can be built with:
 dotnet build -c Release -p:EnableModDeploy=false
 ```
 
-If `StardewValley.targets` is already set up in your user directory, that command is enough for normal Release builds.
+## SMAPI log code groups
 
-## How the checkpoint flow works
+- `MSC-INIT-*`: startup diagnostics
+- `MSC-PRE-*`: preflight checks
+- `MSC-QS-*`: QuickSave workflow
+- `MSC-SYNC-*`: file sync and marker handling
+- `MSC-MS-*`: Multi Save backup
+- `MSC-LOAD-*`: live checkpoint restore
+- `MSC-COMPAT-*`: temporary compatibility stripping
 
-### Save flow
+## Notes
 
-1. Player presses the checkpoint key.
-2. The mod checks that:
-   - the world is ready
-   - the player is the host
-   - QuickSave is available
-   - Multi Save backup hook is available
-   - QuickSave is not already busy
-
-3. The mod temporarily removes known incompatible locations.
-4. The mod calls `QuickSave.TrySave(...)`.
-5. When QuickSave finishes, the mod:
-   - syncs `Quicksave` into the current save slot
-   - syncs `Quicksave_SaveGameInfo` into `SaveGameInfo`
-   - calls the Multi Save backup hook
-
-6. The mod restores stripped locations and returns to idle state.
-
-### Restore flow
-
-If a live checkpoint marker is present on load, the mod can trigger a QuickSave load to restore the live checkpoint.
-
-## SMAPI log codes
-
-The mod uses stage-based log codes to make failures easier to identify.
-
-### Init
-
-- `MSC-INIT-*`
-  Startup and detection logs
-
-### Precheck
-
-- `MSC-PRE-*`
-  Blocked before save starts
-
-### QuickSave
-
-- `MSC-QS-*`
-  QuickSave start, timeout, or completion problems
-
-### Sync
-
-- `MSC-SYNC-*`
-  Problems copying QuickSave into the main save slot
-
-### Multi Save
-
-- `MSC-MS-*`
-  Problems invoking Multi Save backup
-
-### Load
-
-- `MSC-LOAD-*`
-  Live checkpoint restore flow
-
-## Common failure cases
-
-### `MSC-PRE-003`
-
-QuickSave API was not found.
-Check that QuickSave is installed and loaded.
-
-### `MSC-PRE-004`
-
-Multi Save backup hook was not found.
-Check that Multi Save - Continued is installed and that its internal backup hook is still compatible.
-
-### `MSC-QS-005`
-
-QuickSave refused to start.
-Usually caused by current game state, menu state, or another mod blocking save.
-
-### `MSC-SYNC-004`
-
-QuickSave finished, but the expected QuickSave files were not found.
-This usually means QuickSave saved somewhere unexpected, the files were cleaned up too early, or the save did not complete correctly.
-
-### `MSC-MS-001` / `MSC-MS-002`
-
-QuickSave worked, but the Multi Save backup stage failed.
-Check the full exception in the SMAPI log.
-
-## Source layout
-
-- `ModEntry.cs`
-  Main workflow coordinator
-- `Infrastructure/ModConstants.cs`
-  mod IDs, filenames, timeouts, known constants
-- `Models/CheckpointWorkflowState.cs`
-  workflow state enum
-- `Models/RemovedLocationEntry.cs`
-  stripped location record
-- `Models/CheckpointPaths.cs`
-  grouped save-path model
-- `Services/CheckpointStorage.cs`
-  save-slot path handling, file sync, live marker handling
-- `Services/LocationCompatibilityGuard.cs`
-  strips and restores known incompatible locations
-- `Services/ModIntegrationManager.cs`
-  QuickSave API and Multi Save hook resolution
-- `Services/PlayerNotifier.cs`
-  HUD message helper
-- `Services/GmcmRegistrar.cs`
-  GMCM config registration
-- `i18n/default.json`
-  player-facing text
-
-## Notes for future maintenance
-
-- Keep user-facing messages short.
-- Keep SMAPI errors detailed and coded.
-- Avoid changing the checkpoint sequence:
-  - QuickSave
-  - sync into vanilla slot
-  - Multi Save backup
-
-- If QuickSave or Multi Save updates their APIs, check:
-  - QuickSave API availability
-  - Multi Save backup hook resolution
-  - expected save file names and paths
-
-## Credits
-
-Built for a simple goal: make a fast emergency checkpoint so progress is protected against crashes and load shedding.
+Do not install this edition together with the standard **Multi Save Checkpoint** edition unless you disable the conflict guard and use separate hotkeys.

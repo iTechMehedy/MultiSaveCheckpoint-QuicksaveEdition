@@ -33,20 +33,10 @@ internal sealed class ModIntegrationManager
         this.ResolveMultiSaveBackupHook();
     }
 
-    public bool IsGmcmLoaded()
-    {
-        return this.IsModLoaded(ModConstants.GmcmUniqueId);
-    }
-
-    public bool IsQuickSaveLoaded()
-    {
-        return this.IsModLoaded(ModConstants.QuickSaveUniqueId);
-    }
-
-    public bool IsMultiSaveLoaded()
-    {
-        return this.IsModLoaded(ModConstants.MultiSaveUniqueId);
-    }
+    public bool IsGmcmLoaded() => this.IsModLoaded(ModConstants.GmcmUniqueId);
+    public bool IsQuickSaveLoaded() => this.IsModLoaded(ModConstants.QuickSaveUniqueId);
+    public bool IsMultiSaveLoaded() => this.IsModLoaded(ModConstants.MultiSaveUniqueId);
+    public bool IsStandardEditionLoaded() => this.IsModLoaded(ModConstants.StandardEditionUniqueId);
 
     private bool IsModLoaded(string uniqueId)
     {
