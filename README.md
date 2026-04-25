@@ -1,8 +1,10 @@
-# Multi Save Checkpoint - Quicksave Edition
+# Multi Save Checkpoint - QuickSave Edition
 
-Multi Save Checkpoint - Quicksave Edition creates a live checkpoint by triggering QuickSave, validating that QuickSave wrote fresh files, syncing those files into the vanilla save slot, and then asking Multi Save - Continued to create a backup from that state.
+Multi Save Checkpoint - QuickSave Edition creates a live checkpoint by triggering QuickSave, validating that QuickSave wrote fresh files, syncing those files into the vanilla save slot, and then asking Multi Save - Continued to create a backup from that state.
 
-This edition is for players who specifically want QuickSave-based live checkpoint behavior. It is separate from the standard vanilla-save edition.
+This edition is for players who specifically want QuickSave-based live checkpoint behavior. It is separate from the Standard Edition.
+
+Do not install both editions at the same time unless you intentionally disable one and use separate hotkeys.
 
 ## Required mods
 
@@ -67,6 +69,6 @@ dotnet build -c Release -p:EnableModDeploy=false
 
 ## Notes
 
-Do not install this edition together with the standard **Multi Save Checkpoint** edition unless you disable the conflict guard and use separate hotkeys.
+Do not install this edition together with the **Multi Save Checkpoint - Standard Edition** unless you disable the conflict guard and use separate hotkeys.
 
 If rollback ever fails, keep any `.mscq.bak` files until you have manually recovered or confirmed the save is safe.

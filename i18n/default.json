@@ -1,6 +1,6 @@
 {
-  "gmcm.section-title": "Live checkpoint",
-  "gmcm.paragraph": "Press a key to save your current state into Multi Save - Continued using QuickSave.",
+  "gmcm.section-title": "QuickSave live checkpoint",
+  "gmcm.paragraph": "QuickSave Edition: save your current live game state into Multi Save - Continued using QuickSave.",
   "gmcm.option.enable-mod.name": "Enable mod",
   "gmcm.option.enable-mod.tooltip": "Turn the QuickSave checkpoint hotkey on or off.",
   "gmcm.option.save-key.name": "Save key",
@@ -13,7 +13,7 @@
   "gmcm.option.delete-marker-normal-save.tooltip": "Delete the live checkpoint marker after a normal save completes.",
   "gmcm.advanced-section-title": "Advanced safety",
   "gmcm.option.block-standard-edition.name": "Block standard edition conflict",
-  "gmcm.option.block-standard-edition.tooltip": "Stop this edition when the normal Multi Save Checkpoint edition is also installed.",
+  "gmcm.option.block-standard-edition.tooltip": "Stop this edition when Multi Save Checkpoint - Standard Edition is also installed.",
   "gmcm.option.restore-vanilla-on-backup-fail.name": "Rollback if backup fails",
   "gmcm.option.restore-vanilla-on-backup-fail.tooltip": "Restore the previous vanilla save files if Multi Save backup fails after QuickSave sync.",
   "gmcm.option.button-cooldown.name": "Hotkey cooldown",

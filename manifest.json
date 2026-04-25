@@ -1,8 +1,8 @@
 {
-  "Name": "Multi Save Checkpoint - Quicksave Edition",
+  "Name": "Multi Save Checkpoint - QuickSave Edition",
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
-  "Description": "Press a key to QuickSave your current state into Multi Save - Continued.",
+  "Description": "QuickSave Edition: use QuickSave to capture the current live game state, then ask Multi Save - Continued to create a backup save point.",
   "UniqueID": "NoobSama101.MultiSaveCheckpointQuicksaveEdition",
   "EntryDll": "MultiSaveCheckpointQuicksaveEdition.dll",
   "MinimumApiVersion": "4.5.0",
