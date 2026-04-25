@@ -16,7 +16,7 @@ This edition is for players who specifically want QuickSave-based live checkpoin
 ## Main flow
 
 1. Press the checkpoint key.
-2. The mod checks required APIs, multiplayer host status, conflicts, and unsafe locations.
+2. The mod checks required APIs, multiplayer host status, conflicts, menus/events, and unsafe locations.
 3. The mod starts QuickSave.
 4. The mod waits for QuickSave's `SavedEvent`.
 5. The mod validates that the QuickSave files are fresh.
@@ -28,7 +28,7 @@ This edition is for players who specifically want QuickSave-based live checkpoin
 
 ## Restore flow
 
-If a live checkpoint marker exists when the save loads, the mod can trigger QuickSave load automatically. The marker is only deleted after QuickSave's `LoadedEvent` confirms that the checkpoint loaded successfully.
+If a live checkpoint marker exists when the save loads, the mod can trigger QuickSave load automatically. The marker is deleted after SMAPI `SaveLoaded` or QuickSave's `LoadedEvent` confirms that the checkpoint loaded successfully.
 
 ## Config
 
@@ -68,3 +68,5 @@ dotnet build -c Release -p:EnableModDeploy=false
 ## Notes
 
 Do not install this edition together with the standard **Multi Save Checkpoint** edition unless you disable the conflict guard and use separate hotkeys.
+
+If rollback ever fails, keep any `.mscq.bak` files until you have manually recovered or confirmed the save is safe.

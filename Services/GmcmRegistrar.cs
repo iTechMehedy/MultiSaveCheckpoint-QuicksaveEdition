@@ -29,73 +29,73 @@ internal sealed class GmcmRegistrar
             save: () => this.helper.WriteConfig(getConfig())
         );
 
-        gmcm.AddSectionTitle(this.manifest, () => this.translate("gmcm.section-title"));
-        gmcm.AddParagraph(this.manifest, () => this.translate("gmcm.paragraph"));
+        gmcm.AddSectionTitle(this.manifest, () => this.T("gmcm.section-title"));
+        gmcm.AddParagraph(this.manifest, () => this.T("gmcm.paragraph"));
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().EnableMod,
-            setValue: value => getConfig().EnableMod = value,
-            name: () => this.translate("gmcm.option.enable-mod.name"),
-            tooltip: () => this.translate("gmcm.option.enable-mod.tooltip")
+            () => getConfig().EnableMod,
+            value => getConfig().EnableMod = value,
+            () => this.T("gmcm.option.enable-mod.name"),
+            () => this.T("gmcm.option.enable-mod.tooltip")
         );
 
         gmcm.AddKeybindList(
             this.manifest,
-            getValue: () => getConfig().SaveKey,
-            setValue: value => getConfig().SaveKey = value,
-            name: () => this.translate("gmcm.option.save-key.name"),
-            tooltip: () => this.translate("gmcm.option.save-key.tooltip")
+            () => getConfig().SaveKey,
+            value => getConfig().SaveKey = value,
+            () => this.T("gmcm.option.save-key.name"),
+            () => this.T("gmcm.option.save-key.tooltip")
         );
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().ShowHudMessages,
-            setValue: value => getConfig().ShowHudMessages = value,
-            name: () => this.translate("gmcm.option.show-hud.name"),
-            tooltip: () => this.translate("gmcm.option.show-hud.tooltip")
+            () => getConfig().ShowHudMessages,
+            value => getConfig().ShowHudMessages = value,
+            () => this.T("gmcm.option.show-hud.name"),
+            () => this.T("gmcm.option.show-hud.tooltip")
         );
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().AutoLoadLiveCheckpoint,
-            setValue: value => getConfig().AutoLoadLiveCheckpoint = value,
-            name: () => this.translate("gmcm.option.auto-load.name"),
-            tooltip: () => this.translate("gmcm.option.auto-load.tooltip")
+            () => getConfig().AutoLoadLiveCheckpoint,
+            value => getConfig().AutoLoadLiveCheckpoint = value,
+            () => this.T("gmcm.option.auto-load.name"),
+            () => this.T("gmcm.option.auto-load.tooltip")
         );
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().DeleteMarkerOnNormalSave,
-            setValue: value => getConfig().DeleteMarkerOnNormalSave = value,
-            name: () => this.translate("gmcm.option.delete-marker-normal-save.name"),
-            tooltip: () => this.translate("gmcm.option.delete-marker-normal-save.tooltip")
+            () => getConfig().DeleteMarkerOnNormalSave,
+            value => getConfig().DeleteMarkerOnNormalSave = value,
+            () => this.T("gmcm.option.delete-marker-normal-save.name"),
+            () => this.T("gmcm.option.delete-marker-normal-save.tooltip")
         );
 
-        gmcm.AddSectionTitle(this.manifest, () => this.translate("gmcm.advanced-section-title"));
+        gmcm.AddSectionTitle(this.manifest, () => this.T("gmcm.advanced-section-title"));
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().BlockStandardEditionConflict,
-            setValue: value => getConfig().BlockStandardEditionConflict = value,
-            name: () => this.translate("gmcm.option.block-standard-edition.name"),
-            tooltip: () => this.translate("gmcm.option.block-standard-edition.tooltip")
+            () => getConfig().BlockStandardEditionConflict,
+            value => getConfig().BlockStandardEditionConflict = value,
+            () => this.T("gmcm.option.block-standard-edition.name"),
+            () => this.T("gmcm.option.block-standard-edition.tooltip")
         );
 
         gmcm.AddBoolOption(
             this.manifest,
-            getValue: () => getConfig().RestoreVanillaFilesIfBackupFails,
-            setValue: value => getConfig().RestoreVanillaFilesIfBackupFails = value,
-            name: () => this.translate("gmcm.option.restore-vanilla-on-backup-fail.name"),
-            tooltip: () => this.translate("gmcm.option.restore-vanilla-on-backup-fail.tooltip")
+            () => getConfig().RestoreVanillaFilesIfBackupFails,
+            value => getConfig().RestoreVanillaFilesIfBackupFails = value,
+            () => this.T("gmcm.option.restore-vanilla-on-backup-fail.name"),
+            () => this.T("gmcm.option.restore-vanilla-on-backup-fail.tooltip")
         );
 
         gmcm.AddNumberOption(
             this.manifest,
-            getValue: () => getConfig().ButtonCooldownMilliseconds,
-            setValue: value => getConfig().ButtonCooldownMilliseconds = value,
-            name: () => this.translate("gmcm.option.button-cooldown.name"),
-            tooltip: () => this.translate("gmcm.option.button-cooldown.tooltip"),
+            () => getConfig().ButtonCooldownMilliseconds,
+            value => getConfig().ButtonCooldownMilliseconds = value,
+            () => this.T("gmcm.option.button-cooldown.name"),
+            () => this.T("gmcm.option.button-cooldown.tooltip"),
             min: 250,
             max: 10000,
             interval: 250,
@@ -104,10 +104,10 @@ internal sealed class GmcmRegistrar
 
         gmcm.AddNumberOption(
             this.manifest,
-            getValue: () => getConfig().QuickSaveTimeoutSeconds,
-            setValue: value => getConfig().QuickSaveTimeoutSeconds = value,
-            name: () => this.translate("gmcm.option.quicksave-timeout.name"),
-            tooltip: () => this.translate("gmcm.option.quicksave-timeout.tooltip"),
+            () => getConfig().QuickSaveTimeoutSeconds,
+            value => getConfig().QuickSaveTimeoutSeconds = value,
+            () => this.T("gmcm.option.quicksave-timeout.name"),
+            () => this.T("gmcm.option.quicksave-timeout.tooltip"),
             min: 5,
             max: 120,
             interval: 5,
@@ -116,10 +116,10 @@ internal sealed class GmcmRegistrar
 
         gmcm.AddNumberOption(
             this.manifest,
-            getValue: () => getConfig().QuickSaveEventGraceMilliseconds,
-            setValue: value => getConfig().QuickSaveEventGraceMilliseconds = value,
-            name: () => this.translate("gmcm.option.quicksave-event-grace.name"),
-            tooltip: () => this.translate("gmcm.option.quicksave-event-grace.tooltip"),
+            () => getConfig().QuickSaveEventGraceMilliseconds,
+            value => getConfig().QuickSaveEventGraceMilliseconds = value,
+            () => this.T("gmcm.option.quicksave-event-grace.name"),
+            () => this.T("gmcm.option.quicksave-event-grace.tooltip"),
             min: 500,
             max: 10000,
             interval: 250,
@@ -128,14 +128,57 @@ internal sealed class GmcmRegistrar
 
         gmcm.AddNumberOption(
             this.manifest,
-            getValue: () => getConfig().AutoLoadTimeoutSeconds,
-            setValue: value => getConfig().AutoLoadTimeoutSeconds = value,
-            name: () => this.translate("gmcm.option.auto-load-timeout.name"),
-            tooltip: () => this.translate("gmcm.option.auto-load-timeout.tooltip"),
+            () => getConfig().AutoLoadTimeoutSeconds,
+            value => getConfig().AutoLoadTimeoutSeconds = value,
+            () => this.T("gmcm.option.auto-load-timeout.name"),
+            () => this.T("gmcm.option.auto-load-timeout.tooltip"),
             min: 5,
             max: 120,
             interval: 5,
             formatValue: value => $"{value}s"
         );
+
+        gmcm.AddSectionTitle(this.manifest, () => this.T("gmcm.developer-section-title"));
+
+        gmcm.AddNumberOption(
+            this.manifest,
+            () => getConfig().QuickSaveFreshnessToleranceMilliseconds,
+            value => getConfig().QuickSaveFreshnessToleranceMilliseconds = value,
+            () => this.T("gmcm.option.freshness-tolerance.name"),
+            () => this.T("gmcm.option.freshness-tolerance.tooltip"),
+            min: 0,
+            max: 10000,
+            interval: 250,
+            formatValue: value => $"{value} ms"
+        );
+
+        gmcm.AddNumberOption(
+            this.manifest,
+            () => getConfig().FileCopyRetryCount,
+            value => getConfig().FileCopyRetryCount = value,
+            () => this.T("gmcm.option.copy-retry-count.name"),
+            () => this.T("gmcm.option.copy-retry-count.tooltip"),
+            min: 1,
+            max: 30,
+            interval: 1,
+            formatValue: value => $"{value}"
+        );
+
+        gmcm.AddNumberOption(
+            this.manifest,
+            () => getConfig().FileCopyRetryDelayMilliseconds,
+            value => getConfig().FileCopyRetryDelayMilliseconds = value,
+            () => this.T("gmcm.option.copy-retry-delay.name"),
+            () => this.T("gmcm.option.copy-retry-delay.tooltip"),
+            min: 25,
+            max: 1000,
+            interval: 25,
+            formatValue: value => $"{value} ms"
+        );
+    }
+
+    private string T(string key)
+    {
+        return this.translate(key);
     }
 }

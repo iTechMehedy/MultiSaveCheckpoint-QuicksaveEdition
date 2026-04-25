@@ -3,7 +3,6 @@
     <TargetFramework>net6.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
     <AssemblyName>MultiSaveCheckpointQuicksaveEdition</AssemblyName>
     <RootNamespace>MultiSaveCheckpointQuicksaveEdition</RootNamespace>
     <ModFolderName>MultiSaveCheckpointQuicksaveEdition</ModFolderName>
@@ -19,7 +18,7 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="config.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </None>
     <None Update="i18n\**\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
