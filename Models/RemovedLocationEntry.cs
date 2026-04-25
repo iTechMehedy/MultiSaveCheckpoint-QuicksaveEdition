@@ -1,5 +1,5 @@
 using StardewValley;
 
-namespace MultiSaveCheckpointQuicksaveEdition.Models;
+namespace MultiSaveCheckpointQuickSaveEdition.Models;
 
 internal sealed record RemovedLocationEntry(GameLocation Location, int Index);

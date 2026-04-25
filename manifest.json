@@ -3,12 +3,10 @@
   "Author": "NoobSama101",
   "Version": "%ProjectVersion%",
   "Description": "QuickSave Edition: use QuickSave to capture the current live game state, then ask Multi Save - Continued to create a backup save point.",
-  "UniqueID": "NoobSama101.MultiSaveCheckpointQuicksaveEdition",
-  "EntryDll": "MultiSaveCheckpointQuicksaveEdition.dll",
+  "UniqueID": "NoobSama101.MultiSaveCheckpointQuickSaveEdition",
+  "EntryDll": "MultiSaveCheckpointQuickSaveEdition.dll",
   "MinimumApiVersion": "4.5.0",
-  "UpdateKeys": [
-    "Nexus:"
-  ],
+  "UpdateKeys": ["Nexus:"],
   "Dependencies": [
     {
       "UniqueID": "recon88.MultiSave",

@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
-using MultiSaveCheckpointQuicksaveEdition.Models;
+using MultiSaveCheckpointQuickSaveEdition.Infrastructure;
+using MultiSaveCheckpointQuickSaveEdition.Models;
 using StardewModdingAPI;
 using StardewValley;
 
-namespace MultiSaveCheckpointQuicksaveEdition.Services;
+namespace MultiSaveCheckpointQuickSaveEdition.Services;
 
 internal sealed class LocationCompatibilityGuard
 {

@@ -1,11 +1,11 @@
 using System;
 using System.IO;
-using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
-using MultiSaveCheckpointQuicksaveEdition.Models;
+using MultiSaveCheckpointQuickSaveEdition.Infrastructure;
+using MultiSaveCheckpointQuickSaveEdition.Models;
 using StardewModdingAPI;
 using StardewValley;
 
-namespace MultiSaveCheckpointQuicksaveEdition.Services;
+namespace MultiSaveCheckpointQuickSaveEdition.Services;
 
 internal sealed class CheckpointStorage
 {

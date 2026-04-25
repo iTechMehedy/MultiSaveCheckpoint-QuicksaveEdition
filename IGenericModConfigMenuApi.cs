@@ -2,7 +2,7 @@ using System;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 
-namespace MultiSaveCheckpointQuicksaveEdition;
+namespace MultiSaveCheckpointQuickSaveEdition;
 
 public interface IGenericModConfigMenuApi
 {

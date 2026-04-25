@@ -1,4 +1,4 @@
-namespace MultiSaveCheckpointQuicksaveEdition.Infrastructure;
+namespace MultiSaveCheckpointQuickSaveEdition.Infrastructure;
 
 internal static class ModConstants
 {

@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace MultiSaveCheckpointQuicksaveEdition.Models;
+namespace MultiSaveCheckpointQuickSaveEdition.Models;
 
 internal sealed record CheckpointPaths(
     string SaveFolderName,

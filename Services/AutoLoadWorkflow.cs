@@ -1,8 +1,8 @@
-using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
+using MultiSaveCheckpointQuickSaveEdition.Infrastructure;
 using StardewModdingAPI;
 using StardewValley;
 
-namespace MultiSaveCheckpointQuicksaveEdition.Services;
+namespace MultiSaveCheckpointQuickSaveEdition.Services;
 
 internal sealed class AutoLoadWorkflow
 {

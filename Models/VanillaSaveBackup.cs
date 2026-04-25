@@ -1,4 +1,4 @@
-namespace MultiSaveCheckpointQuicksaveEdition.Models;
+namespace MultiSaveCheckpointQuickSaveEdition.Models;
 
 internal sealed record VanillaSaveBackup(
     string VanillaDataPath,

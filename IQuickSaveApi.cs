@@ -1,6 +1,6 @@
 using StardewModdingAPI;
 
-namespace MultiSaveCheckpointQuicksaveEdition;
+namespace MultiSaveCheckpointQuickSaveEdition;
 
 public interface IQuickSaveApi
 {
@@ -16,5 +16,5 @@ public interface IQuickSaveApi
     public delegate void LoadedDelegate(object sender, ILoadedEventArgs e);
 }
 
-public interface ISavedEventArgs {}
-public interface ILoadedEventArgs {}
+public interface ISavedEventArgs { }
+public interface ILoadedEventArgs { }

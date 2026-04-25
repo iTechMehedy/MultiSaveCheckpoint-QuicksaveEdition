@@ -1,9 +1,9 @@
-using MultiSaveCheckpointQuicksaveEdition.Infrastructure;
-using MultiSaveCheckpointQuicksaveEdition.Services;
+using MultiSaveCheckpointQuickSaveEdition.Infrastructure;
+using MultiSaveCheckpointQuickSaveEdition.Services;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 
-namespace MultiSaveCheckpointQuicksaveEdition;
+namespace MultiSaveCheckpointQuickSaveEdition;
 
 public sealed class ModEntry : Mod
 {
