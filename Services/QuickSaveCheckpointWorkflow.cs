@@ -8,6 +8,8 @@ namespace MultiSaveCheckpointQuickSaveEdition.Services;
 
 internal sealed class QuickSaveCheckpointWorkflow
 {
+    private static readonly TimeSpan AutomaticBackupRetryDelay = TimeSpan.FromSeconds(60);
+
     private readonly IMonitor monitor;
     private readonly IManifest manifest;
     private readonly Func<ModConfig> getConfig;
@@ -19,6 +21,8 @@ internal sealed class QuickSaveCheckpointWorkflow
 
     private CheckpointWorkflowState state = CheckpointWorkflowState.Idle;
     private DateTime lastButtonPressedUtc = DateTime.MinValue;
+    private DateTime lastAutomaticBackupUtc = DateTime.UtcNow;
+    private DateTime nextAutomaticBackupRetryUtc = DateTime.MinValue;
     private DateTime quickSaveStartedUtc = DateTime.MinValue;
     private DateTime? quickSaveStoppedSavingUtc;
     private QuickSaveSyncJob? syncJob;
@@ -60,11 +64,11 @@ internal sealed class QuickSaveCheckpointWorkflow
 
         this.integrations.ResolveAll();
 
-        if (!this.CanStartCheckpoint())
+        if (!this.CanStartCheckpoint(showUserMessages: true, triggerReason: "hotkey"))
             return;
 
         this.lastButtonPressedUtc = DateTime.UtcNow;
-        this.BeginCheckpoint();
+        this.BeginCheckpoint("hotkey");
     }
 
     public void Update()
@@ -79,6 +83,7 @@ internal sealed class QuickSaveCheckpointWorkflow
 
         this.ProcessSyncJob();
         this.MonitorPendingQuickSave();
+        this.MonitorAutomaticBackups();
     }
 
     public void OnQuickSaveSaved()
@@ -119,6 +124,12 @@ internal sealed class QuickSaveCheckpointWorkflow
         this.locationGuard.RestoreStrippedLocations();
     }
 
+    public void ResetAutomaticBackupTimer()
+    {
+        this.lastAutomaticBackupUtc = DateTime.UtcNow;
+        this.nextAutomaticBackupRetryUtc = DateTime.MinValue;
+    }
+
     public void CancelActiveWorkflow(string reason)
     {
         if (this.state == CheckpointWorkflowState.Idle)
@@ -142,17 +153,20 @@ internal sealed class QuickSaveCheckpointWorkflow
         return DateTime.UtcNow - this.lastButtonPressedUtc >= this.getConfig().ButtonCooldown;
     }
 
-    private void BeginCheckpoint()
+    private void BeginCheckpoint(string triggerReason)
     {
+        DateTime now = DateTime.UtcNow;
+        this.lastAutomaticBackupUtc = now;
+        this.nextAutomaticBackupRetryUtc = DateTime.MinValue;
         this.state = CheckpointWorkflowState.WaitingForQuickSave;
-        this.quickSaveStartedUtc = DateTime.UtcNow;
+        this.quickSaveStartedUtc = now;
         this.quickSaveStoppedSavingUtc = null;
 
         this.locationGuard.StripKnownQuickSaveIncompatibleLocations();
 
         this.notifier.Show("message.saving");
         this.monitor.Log(
-            $"[MSC-QS-006] Checkpoint started. Waiting for QuickSave SavedEvent. SaveFolder='{this.storage.GetCurrentSaveFolderName()}', QuickSaveStartedUtc='{this.quickSaveStartedUtc:O}'.",
+            $"[MSC-QS-006] Checkpoint started. Trigger='{triggerReason}', SaveFolder='{this.storage.GetCurrentSaveFolderName()}', QuickSaveStartedUtc='{this.quickSaveStartedUtc:O}'. Waiting for QuickSave SavedEvent.",
             LogLevel.Info
         );
 
@@ -239,6 +253,38 @@ internal sealed class QuickSaveCheckpointWorkflow
         }
     }
 
+    private void MonitorAutomaticBackups()
+    {
+        ModConfig config = this.getConfig();
+        if (!config.EnableAutomaticBackups || !Context.IsWorldReady || this.state != CheckpointWorkflowState.Idle)
+            return;
+
+        DateTime now = DateTime.UtcNow;
+        if (now - this.lastAutomaticBackupUtc < config.AutomaticBackupInterval)
+            return;
+
+        if (now < this.nextAutomaticBackupRetryUtc)
+            return;
+
+        this.integrations.ResolveAll();
+
+        if (!this.CanStartCheckpoint(showUserMessages: false, triggerReason: "automatic backup"))
+        {
+            this.nextAutomaticBackupRetryUtc = now + AutomaticBackupRetryDelay;
+            this.monitor.Log(
+                $"[MSC-AUTO-002] Automatic backup is due, but preflight blocked it. Will retry in {(int)AutomaticBackupRetryDelay.TotalSeconds} seconds. IntervalMinutes={config.AutomaticBackupIntervalMinutes}.",
+                LogLevel.Trace
+            );
+            return;
+        }
+
+        this.monitor.Log(
+            $"[MSC-AUTO-001] Automatic backup interval reached. Starting checkpoint. IntervalMinutes={config.AutomaticBackupIntervalMinutes}.",
+            LogLevel.Info
+        );
+        this.BeginCheckpoint("automatic backup");
+    }
+
     private void ProcessSyncJob()
     {
         if (this.state != CheckpointWorkflowState.SyncingQuickSaveIntoVanillaSlot || this.syncJob is null)
@@ -304,118 +350,118 @@ internal sealed class QuickSaveCheckpointWorkflow
         }
     }
 
-    private bool CanStartCheckpoint()
+    private bool CanStartCheckpoint(bool showUserMessages, string triggerReason)
     {
         ModConfig config = this.getConfig();
         if (!config.EnableMod)
         {
-            this.monitor.Log("[MSC-PRE-000] Checkpoint start blocked because the mod is disabled in config.", LogLevel.Trace);
+            this.monitor.Log($"[MSC-PRE-000] Checkpoint start blocked because the mod is disabled in config. Trigger='{triggerReason}'.", LogLevel.Trace);
             return false;
         }
 
         if (!Context.IsMainPlayer)
         {
-            this.monitor.Log("[MSC-PRE-001] Checkpoint start blocked. Only the host/main player can create checkpoint saves.", LogLevel.Warn);
-            this.notifier.Warn("error.host-only");
+            this.monitor.Log($"[MSC-PRE-001] Checkpoint start blocked. Only the host/main player can create checkpoint saves. Trigger='{triggerReason}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.host-only");
             return false;
         }
 
         if (this.autoLoadWorkflow.IsActive)
         {
-            this.monitor.Log("[MSC-PRE-008] Checkpoint start blocked because live checkpoint restore is pending or active.", LogLevel.Warn);
-            this.notifier.Warn("error.live-load-blocked");
+            this.monitor.Log($"[MSC-PRE-008] Checkpoint start blocked because live checkpoint restore is pending or active. Trigger='{triggerReason}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.live-load-blocked");
             return false;
         }
 
         if (Game1.activeClickableMenu is not null)
         {
-            this.monitor.Log($"[MSC-PRE-011] Checkpoint start blocked because another menu is open. ActiveMenuType='{Game1.activeClickableMenu.GetType().FullName}'.", LogLevel.Warn);
-            this.notifier.Warn("error.close-menus");
+            this.monitor.Log($"[MSC-PRE-011] Checkpoint start blocked because another menu is open. Trigger='{triggerReason}', ActiveMenuType='{Game1.activeClickableMenu.GetType().FullName}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.close-menus");
             return false;
         }
 
         if (Game1.currentMinigame is not null)
         {
-            this.monitor.Log($"[MSC-PRE-012] Checkpoint start blocked because a minigame is active. MinigameType='{Game1.currentMinigame.GetType().FullName}'.", LogLevel.Warn);
-            this.notifier.Warn("error.minigame");
+            this.monitor.Log($"[MSC-PRE-012] Checkpoint start blocked because a minigame is active. Trigger='{triggerReason}', MinigameType='{Game1.currentMinigame.GetType().FullName}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.minigame");
             return false;
         }
 
         if (Game1.dialogueUp)
         {
-            this.monitor.Log("[MSC-PRE-013] Checkpoint start blocked because dialogue is open.", LogLevel.Warn);
-            this.notifier.Warn("error.dialogue");
+            this.monitor.Log($"[MSC-PRE-013] Checkpoint start blocked because dialogue is open. Trigger='{triggerReason}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.dialogue");
             return false;
         }
 
         if (Game1.fadeToBlack)
         {
-            this.monitor.Log("[MSC-PRE-014] Checkpoint start blocked because a screen transition/fade is active.", LogLevel.Warn);
-            this.notifier.Warn("error.fade");
+            this.monitor.Log($"[MSC-PRE-014] Checkpoint start blocked because a screen transition/fade is active. Trigger='{triggerReason}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.fade");
             return false;
         }
 
         if (Game1.eventUp || Game1.CurrentEvent is not null)
         {
-            this.monitor.Log($"[MSC-PRE-015] Checkpoint start blocked because an event/cutscene is active. EventUp={Game1.eventUp}, CurrentEventPresent={Game1.CurrentEvent is not null}.", LogLevel.Warn);
-            this.notifier.Warn("error.event");
+            this.monitor.Log($"[MSC-PRE-015] Checkpoint start blocked because an event/cutscene is active. Trigger='{triggerReason}', EventUp={Game1.eventUp}, CurrentEventPresent={Game1.CurrentEvent is not null}.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.event");
             return false;
         }
 
         if (config.BlockStandardEditionConflict && this.integrations.IsStandardEditionLoaded())
         {
             this.monitor.Log(
-                $"[MSC-PRE-006] Checkpoint start blocked because standard Multi Save Checkpoint is also installed. OtherModId='{ModConstants.StandardEditionUniqueId}'. Disable one edition to avoid duplicate checkpoint behavior.",
+                $"[MSC-PRE-006] Checkpoint start blocked because standard Multi Save Checkpoint is also installed. Trigger='{triggerReason}', OtherModId='{ModConstants.StandardEditionUniqueId}'. Disable one edition to avoid duplicate checkpoint behavior.",
                 LogLevel.Error
             );
-            this.notifier.Warn("error.standard-edition-conflict");
+            this.WarnIfRequested(showUserMessages, "error.standard-edition-conflict");
             return false;
         }
 
         if (this.state != CheckpointWorkflowState.Idle)
         {
-            this.monitor.Log($"[MSC-PRE-002] Checkpoint start blocked. Current state is '{this.state}', expected '{CheckpointWorkflowState.Idle}'.", LogLevel.Warn);
-            this.notifier.Warn("error.already-running");
+            this.monitor.Log($"[MSC-PRE-002] Checkpoint start blocked. Trigger='{triggerReason}', Current state is '{this.state}', expected '{CheckpointWorkflowState.Idle}'.", LogLevel.Warn);
+            this.WarnIfRequested(showUserMessages, "error.already-running");
             return false;
         }
 
         if (this.integrations.QuickSaveApi is null)
         {
             this.monitor.Log(
-                $"[MSC-PRE-003] Checkpoint start blocked. QuickSave API not found. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
+                $"[MSC-PRE-003] Checkpoint start blocked. Trigger='{triggerReason}', QuickSave API not found. Expected mod id '{ModConstants.QuickSaveUniqueId}'.",
                 LogLevel.Error
             );
-            this.notifier.Warn("error.quicksave-missing");
+            this.WarnIfRequested(showUserMessages, "error.quicksave-missing");
             return false;
         }
 
         if (this.integrations.MultiSaveBackupMethod is null)
         {
             this.monitor.Log(
-                $"[MSC-PRE-004] Checkpoint start blocked. Multi Save backup hook could not be resolved. Expected type '{ModConstants.MultiSaveTypeName}' and private static method 'SaveBackup'. LoadedModPresent={this.integrations.IsMultiSaveLoaded()}.",
+                $"[MSC-PRE-004] Checkpoint start blocked. Trigger='{triggerReason}', Multi Save backup hook could not be resolved. Expected type '{ModConstants.MultiSaveTypeName}' and private static method 'SaveBackup'. LoadedModPresent={this.integrations.IsMultiSaveLoaded()}.",
                 LogLevel.Error
             );
-            this.notifier.Warn("error.multisave-hook-missing");
+            this.WarnIfRequested(showUserMessages, "error.multisave-hook-missing");
             return false;
         }
 
         if (this.integrations.QuickSaveApi.IsSaving || this.integrations.QuickSaveApi.IsLoading)
         {
             this.monitor.Log(
-                $"[MSC-PRE-005] Checkpoint start blocked. QuickSave is busy. IsSaving={this.integrations.QuickSaveApi.IsSaving}, IsLoading={this.integrations.QuickSaveApi.IsLoading}.",
+                $"[MSC-PRE-005] Checkpoint start blocked. Trigger='{triggerReason}', QuickSave is busy. IsSaving={this.integrations.QuickSaveApi.IsSaving}, IsLoading={this.integrations.QuickSaveApi.IsLoading}.",
                 LogLevel.Warn
             );
-            this.notifier.Warn("error.quicksave-busy");
+            this.WarnIfRequested(showUserMessages, "error.quicksave-busy");
             return false;
         }
 
         if (this.locationGuard.IsCurrentLocationKnownIncompatible(out string locationReason))
         {
             this.monitor.Log(
-                $"[MSC-PRE-007] Checkpoint start blocked because the player is currently inside a known QuickSave-incompatible location. Reason='{locationReason}', Location='{Game1.currentLocation?.NameOrUniqueName}'.",
+                $"[MSC-PRE-007] Checkpoint start blocked because the player is currently inside a known QuickSave-incompatible location. Trigger='{triggerReason}', Reason='{locationReason}', Location='{Game1.currentLocation?.NameOrUniqueName}'.",
                 LogLevel.Warn
             );
-            this.notifier.Warn("error.current-location-unsafe");
+            this.WarnIfRequested(showUserMessages, "error.current-location-unsafe");
             return false;
         }
 
@@ -460,5 +506,11 @@ internal sealed class QuickSaveCheckpointWorkflow
         }
 
         this.notifier.Warn("error.multisave-backup");
+    }
+
+    private void WarnIfRequested(bool showUserMessages, string translationKey)
+    {
+        if (showUserMessages)
+            this.notifier.Warn(translationKey);
     }
 }

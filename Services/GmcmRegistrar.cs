@@ -71,6 +71,28 @@ internal sealed class GmcmRegistrar
             () => this.T("gmcm.option.delete-marker-normal-save.name"),
             () => this.T("gmcm.option.delete-marker-normal-save.tooltip")
         );
+        
+        gmcm.AddSectionTitle(this.manifest, () => this.T("gmcm.automatic-section-title"));
+
+        gmcm.AddBoolOption(
+            this.manifest,
+            () => getConfig().EnableAutomaticBackups,
+            value => getConfig().EnableAutomaticBackups = value,
+            () => this.T("gmcm.option.enable-automatic-backups.name"),
+            () => this.T("gmcm.option.enable-automatic-backups.tooltip")
+        );
+
+        gmcm.AddNumberOption(
+            this.manifest,
+            () => getConfig().AutomaticBackupIntervalMinutes,
+            value => getConfig().AutomaticBackupIntervalMinutes = value,
+            () => this.T("gmcm.option.automatic-backup-interval.name"),
+            () => this.T("gmcm.option.automatic-backup-interval.tooltip"),
+            min: 2,
+            max: 15,
+            interval: 1,
+            formatValue: value => $"{value} min"
+        );
 
         gmcm.AddSectionTitle(this.manifest, () => this.T("gmcm.advanced-section-title"));
 

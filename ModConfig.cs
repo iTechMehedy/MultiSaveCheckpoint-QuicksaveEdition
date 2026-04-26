@@ -9,6 +9,9 @@ internal sealed class ModConfig
     public KeybindList SaveKey { get; set; } = new(SButton.F6);
     public bool ShowHudMessages { get; set; } = true;
 
+    public bool EnableAutomaticBackups { get; set; } = false;
+    public int AutomaticBackupIntervalMinutes { get; set; } = 5;
+
     public bool AutoLoadLiveCheckpoint { get; set; } = true;
     public bool DeleteMarkerOnNormalSave { get; set; } = true;
     public bool BlockStandardEditionConflict { get; set; } = true;
@@ -23,6 +26,7 @@ internal sealed class ModConfig
     public int FileCopyRetryDelayMilliseconds { get; set; } = 100;
 
     public TimeSpan ButtonCooldown => TimeSpan.FromMilliseconds(Clamp(this.ButtonCooldownMilliseconds, 250, 10000));
+    public TimeSpan AutomaticBackupInterval => TimeSpan.FromMinutes(Clamp(this.AutomaticBackupIntervalMinutes, 2, 15));
     public TimeSpan QuickSaveTimeout => TimeSpan.FromSeconds(Clamp(this.QuickSaveTimeoutSeconds, 5, 120));
     public TimeSpan QuickSaveEventGracePeriod => TimeSpan.FromMilliseconds(Clamp(this.QuickSaveEventGraceMilliseconds, 500, 10000));
     public TimeSpan AutoLoadTimeout => TimeSpan.FromSeconds(Clamp(this.AutoLoadTimeoutSeconds, 5, 120));

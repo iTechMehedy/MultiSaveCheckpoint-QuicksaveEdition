@@ -72,10 +72,12 @@ public sealed class ModEntry : Mod
         if (this.autoLoadWorkflow.HandleSaveLoaded())
         {
             this.checkpointWorkflow.ResetTransientState();
+            this.checkpointWorkflow.ResetAutomaticBackupTimer();
             return;
         }
 
         this.checkpointWorkflow.CancelActiveWorkflow("a save was loaded outside the live checkpoint restore flow");
+        this.checkpointWorkflow.ResetAutomaticBackupTimer();
         this.autoLoadWorkflow.ScheduleIfNeeded();
     }
 
@@ -138,7 +140,7 @@ public sealed class ModEntry : Mod
         this.Monitor.Log($"[MSC-INIT-005] Multi Save backup hook resolved: {this.integrations.MultiSaveBackupMethod is not null}", LogLevel.Trace);
         this.Monitor.Log($"[MSC-INIT-006] Current save folder: '{this.checkpointStorage.GetCurrentSaveFolderName()}'", LogLevel.Trace);
         this.Monitor.Log($"[MSC-INIT-007] Live checkpoint marker present: {this.checkpointStorage.HasLiveCheckpointMarker()}", LogLevel.Trace);
-        this.Monitor.Log($"[MSC-INIT-008] Config: Enabled={this.config.EnableMod}, AutoLoadLiveCheckpoint={this.config.AutoLoadLiveCheckpoint}, DeleteMarkerOnNormalSave={this.config.DeleteMarkerOnNormalSave}, BlockStandardEditionConflict={this.config.BlockStandardEditionConflict}, RestoreVanillaFilesIfBackupFails={this.config.RestoreVanillaFilesIfBackupFails}, QuickSaveTimeoutMs={(int)this.config.QuickSaveTimeout.TotalMilliseconds}, QuickSaveEventGraceMs={(int)this.config.QuickSaveEventGracePeriod.TotalMilliseconds}, AutoLoadTimeoutMs={(int)this.config.AutoLoadTimeout.TotalMilliseconds}, FreshnessToleranceMs={(int)this.config.QuickSaveFreshnessTolerance.TotalMilliseconds}, CopyRetries={this.config.SafeFileCopyRetryCount}, CopyRetryDelayMs={(int)this.config.FileCopyRetryDelay.TotalMilliseconds}.", LogLevel.Trace);
+        this.Monitor.Log($"[MSC-INIT-008] Config: Enabled={this.config.EnableMod}, AutoBackups={this.config.EnableAutomaticBackups}, AutoBackupIntervalMinutes={this.config.AutomaticBackupIntervalMinutes}, AutoLoadLiveCheckpoint={this.config.AutoLoadLiveCheckpoint}, DeleteMarkerOnNormalSave={this.config.DeleteMarkerOnNormalSave}, BlockStandardEditionConflict={this.config.BlockStandardEditionConflict}, RestoreVanillaFilesIfBackupFails={this.config.RestoreVanillaFilesIfBackupFails}, QuickSaveTimeoutMs={(int)this.config.QuickSaveTimeout.TotalMilliseconds}, QuickSaveEventGraceMs={(int)this.config.QuickSaveEventGracePeriod.TotalMilliseconds}, AutoLoadTimeoutMs={(int)this.config.AutoLoadTimeout.TotalMilliseconds}, FreshnessToleranceMs={(int)this.config.QuickSaveFreshnessTolerance.TotalMilliseconds}, CopyRetries={this.config.SafeFileCopyRetryCount}, CopyRetryDelayMs={(int)this.config.FileCopyRetryDelay.TotalMilliseconds}.", LogLevel.Trace);
 
         if (this.config.BlockStandardEditionConflict && this.integrations.IsStandardEditionLoaded())
         {

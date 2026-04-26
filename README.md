@@ -17,7 +17,7 @@ Do not install both editions at the same time unless you intentionally disable o
 
 ## Main flow
 
-1. Press the checkpoint key.
+1. Press the checkpoint key, or let automatic backups start after the configured interval.
 2. The mod checks required APIs, multiplayer host status, conflicts, menus/events, and unsafe locations.
 3. The mod starts QuickSave.
 4. The mod waits for QuickSave's `SavedEvent`.
@@ -37,6 +37,8 @@ If a live checkpoint marker exists when the save loads, the mod can trigger Quic
 - `EnableMod`: turn the mod on or off.
 - `SaveKey`: checkpoint hotkey.
 - `ShowHudMessages`: show short HUD messages.
+- `EnableAutomaticBackups`: automatically create checkpoint backups while playing.
+- `AutomaticBackupIntervalMinutes`: automatic backup interval in minutes, from 2 to 15. Default: 5.
 - `AutoLoadLiveCheckpoint`: auto-load pending live checkpoint markers.
 - `DeleteMarkerOnNormalSave`: clear the live marker after a normal save.
 - `BlockStandardEditionConflict`: block this edition if the standard edition is also installed.
@@ -65,6 +67,7 @@ dotnet build -c Release -p:EnableModDeploy=false
 - `MSC-SYNC-*`: file sync and marker handling
 - `MSC-MS-*`: Multi Save backup
 - `MSC-LOAD-*`: live checkpoint restore
+- `MSC-AUTO-*`: automatic backup scheduler
 - `MSC-COMPAT-*`: temporary compatibility stripping
 
 ## Notes
